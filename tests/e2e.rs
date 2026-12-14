@@ -1262,6 +1262,126 @@ fn slash_name_round_trips() {
     assert!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").is_none());
 }
 
+#[test]
+fn rename_moves_a_recorded_name_and_leaves_another() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["snapshot", "other"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    let recorded = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let other = repo.ref_sha("refs/merge-memory/pending/other").unwrap();
+    let head = repo.head();
+    let out = repo.mememe(&["rename", "fix-5-4", "done"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "renamed fix-5-4 to done\n");
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/done").unwrap(), recorded);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/other").unwrap(), other);
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.must(&["cat-file", "-t", &recorded]), "commit");
+}
+
+#[test]
+fn rename_moves_a_pending_snapshot() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = repo.mememe(&["rename", "fix-5-4", "done"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "renamed fix-5-4 to done\n");
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/done").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/done").is_none());
+}
+
+#[test]
+fn rename_moves_recorded_and_pending_together() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "--force", "fix-5-4"]));
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["rename", "fix-5-4", "done"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "renamed fix-5-4 to done\n");
+    assert!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/done").unwrap(), recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/pending/done").unwrap(), pending);
+}
+
+#[test]
+fn rename_missing_same_or_invalid_leaves_the_ref() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let missing = saved.repo.mememe(&["rename", "missing", "done"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    assert!(saved.repo.ref_sha("refs/merge-memory/done").is_none());
+    let same = saved.repo.mememe(&["rename", "fix-5-4", "fix-5-4"]);
+    assert_fail(&same);
+    assert!(stderr(&same).contains("same name: fix-5-4"));
+    for name in ["pending", "../x"] {
+        assert_fail(&saved.repo.mememe(&["rename", "fix-5-4", name]));
+        assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    }
+}
+
+#[test]
+fn rename_refuses_an_existing_destination() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["snapshot", "other"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let other = repo.ref_sha("refs/merge-memory/pending/other").unwrap();
+    let out = repo.mememe(&["rename", "fix-5-4", "other"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("mememe exists: other"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/other").unwrap(), other);
+}
+
+#[test]
+fn rename_during_a_merge_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["rename", "fix-5-4", "done"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/done").is_some());
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
+#[test]
+fn rename_between_a_name_and_its_prefix() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").unwrap();
+    assert_ok(&repo.mememe(&["rename", "team/fix-5-4", "team"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team").unwrap(), pending);
+    assert_ok(&repo.mememe(&["rename", "team", "team/fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").unwrap(), pending);
+}
+
 fn strip_ansi(text: &str) -> String {
     let mut out = String::new();
     let bytes = text.as_bytes();
