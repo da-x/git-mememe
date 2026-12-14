@@ -734,6 +734,39 @@ fn apply_replays_resolution_and_extra_edit() {
 }
 
 #[test]
+fn apply_ignores_conflict_marker_labels() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let foo = relabel_markers(&saved.repo.read("foo.c"));
+    assert_ne!(foo, saved.repo.read("foo.c"));
+    saved.repo.write_bytes("foo.c", &foo);
+    let out = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("foo.c applied"));
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert!(!saved.repo.unmerged("foo.c"));
+}
+
+fn relabel_markers(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+        let newline = line.ends_with(&[b'\n']);
+        let core = if newline { &line[..line.len() - 1] } else { line };
+        if core.starts_with(b"||||||| ") {
+            out.extend_from_slice(b"||||||| deadbeef");
+        } else if core.starts_with(b">>>>>>> ") {
+            out.extend_from_slice(b">>>>>>> other-branch");
+        } else {
+            out.extend_from_slice(core);
+        }
+        if newline {
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+#[test]
 fn apply_diff3_memory_onto_merge_style() {
     let saved = saved("diff3");
     replay(&saved, "merge");

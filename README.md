@@ -72,7 +72,7 @@ For each path that differs between the unresolved snapshot and the recorded resu
 - ours is the file in the current worktree
 - theirs is the blob from the recorded result
 
-When the worktree still matches the unresolved blob, the recorded result is taken whole. That is how an edit outside the conflict comes back, and how a resolution whose markers still match is applied. When the recorded blob matches the unresolved blob, the current worktree is kept. Otherwise `git merge-file` merges the three texts.
+When the worktree still matches the unresolved blob, the recorded result is taken whole. The labels on `<<<<<<<`, `|||||||`, and `>>>>>>>` lines are ignored in that comparison, so a new merge base id or branch name does not hide the same hunk. That is how an edit outside the conflict comes back, and how a resolution whose markers still match is applied. When the recorded blob matches the unresolved blob, the current worktree is kept. Otherwise `git merge-file` merges the three texts.
 
 A clean result is written into the worktree and staged. A result that still conflicts is left untouched, so a path that was unmerged stays unmerged. A blob that contains a NUL byte is reported as binary and left alone. An added file is created and staged. A deleted file is removed from the worktree and the index. Paths outside that unresolved-versus-final diff are left alone.
 

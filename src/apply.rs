@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 
-use crate::conflict::is_binary;
+use crate::conflict::{is_binary, same_conflict_text};
 use crate::git::{is_absent, Git, RawDiff};
 use crate::memory;
 
@@ -55,7 +55,7 @@ fn replay(git: &Git, diff: &RawDiff) -> Result<Replay> {
     if is_binary(&base) || is_binary(&theirs) || is_binary(&ours) {
         return Ok(Replay::Binary);
     }
-    let result = if ours == base {
+    let result = if ours == base || same_conflict_text(&ours, &base) {
         theirs
     } else if theirs == base {
         ours
