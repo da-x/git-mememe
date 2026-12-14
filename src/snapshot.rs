@@ -4,9 +4,13 @@ use std::collections::BTreeSet;
 use crate::git::{write_tree, BlobFile, Git, StageEntry};
 use crate::memory;
 
-pub fn snapshot(name: &str) -> Result<()> {
+pub fn snapshot(name: &str, force: bool) -> Result<()> {
     memory::validate_name(name)?;
     let git = Git::discover()?;
+    let pending_name = memory::pending_ref(name);
+    if !force && git.try_rev(&pending_name)?.is_some() {
+        bail!("snapshot exists: {name}");
+    }
     let theirs = git.try_rev("MERGE_HEAD")?.ok_or_else(|| anyhow!("no merge in progress"))?;
     let stages = git.stages()?;
     let unmerged: BTreeSet<String> = stages
@@ -40,7 +44,7 @@ pub fn snapshot(name: &str) -> Result<()> {
         parents.push(prev);
     }
     let commit = git.commit_tree(&tree, &parents, &message)?;
-    git.update_ref(&memory::pending_ref(name), &commit)
+    git.update_ref(&pending_name, &commit)
 }
 
 fn stage_mode(stages: &[StageEntry], path: &str) -> String {

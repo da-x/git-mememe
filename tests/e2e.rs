@@ -308,6 +308,49 @@ fn snapshot_rejects_bad_names() {
 }
 
 #[test]
+fn second_snapshot_without_force_keeps_the_pending_ref() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let head = repo.head();
+    let stages = repo.stages();
+    let out = repo.mememe(&["snapshot", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("snapshot exists: fix-5-4"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.stages(), stages);
+}
+
+#[test]
+fn snapshot_force_replaces_pending_and_leaves_recorded() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["snapshot", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("snapshot exists: fix-5-4"));
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert_ok(&saved.repo.mememe_at(
+        &["snapshot", "--force", "fix-5-4"],
+        &[
+            ("GIT_AUTHOR_DATE", "2001-01-01T00:00:00"),
+            ("GIT_COMMITTER_DATE", "2001-01-01T00:00:00"),
+        ],
+    ));
+    let replaced = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    assert_ne!(replaced, pending);
+    assert_ne!(replaced, recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    assert_eq!(saved.repo.must(&["rev-parse", &format!("{replaced}^1")]), recorded);
+}
+
+#[test]
 fn second_snapshot_replaces_pending_and_leaves_recorded() {
     let saved = saved("diff3");
     let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();

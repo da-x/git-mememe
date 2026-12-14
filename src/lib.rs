@@ -21,7 +21,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Snapshot an unresolved merge under `name`.
-    Snapshot { name: String },
+    Snapshot {
+        name: String,
+        /// Replace an existing pending snapshot of this name.
+        #[arg(long)]
+        force: bool,
+    },
     /// Record the finished merge for a snapshot.
     Record {
         name: String,
@@ -38,7 +43,7 @@ enum Cmd {
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
-        Cmd::Snapshot { name } => snapshot::snapshot(&name),
+        Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Apply { name } => {
             if !apply::apply(&name)? {

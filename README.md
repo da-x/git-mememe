@@ -44,7 +44,7 @@ Requires `MERGE_HEAD` and at least one unmerged path.
 
 It builds a tree of the repository as it sits. Unmerged paths are stored as the bytes on disk, conflict markers included. Every other path is the stage-0 blob already in the index. The tree is written with `git hash-object` and `git mktree`, so the index, `HEAD`, and `MERGE_HEAD` stay put.
 
-That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). When this name already has a recorded resolution, that resolution is the new commit's first parent. The commit is stored at `refs/merge-memory/pending/<name>`, replacing any earlier pending snapshot of the same name. Aborting the merge leaves the recorded ref where it is.
+That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). When this name already has a recorded resolution, that resolution is the new commit's first parent. The commit is stored at `refs/merge-memory/pending/<name>`. If that ref already exists, snapshot fails with `snapshot exists` unless `--force` is given, which replaces the pending snapshot. The recorded ref stays either way. Aborting the merge leaves both refs where they are.
 
 ## record
 
@@ -90,5 +90,5 @@ A name is one ref component. It starts with a letter or digit and continues with
 
 | Ref | What it holds |
 | --- | --- |
-| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced on every `snapshot` of that name. |
+| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. |
 | `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. |
