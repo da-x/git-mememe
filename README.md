@@ -1,0 +1,82 @@
+# git-mememe
+
+`git-mememe` remembers a conflicted merge under a name you choose, then replays that memory onto a later merge of the same work. It keeps the conflict resolutions and the edits made outside the conflict hunks, such as a build fix on the new upstream.
+
+A merge chain (`git prop`, `check_merge_chain`) merges the feature again from scratch on every hop. `git rerere` stores a resolution only when the conflict hunk text matches exactly, including the diff3 base, and it never stores an edit that sits outside a conflict. The next hop asks for both pieces of work again. A mememe records the whole finished tree against the unresolved tree, so both come back together.
+
+The records live in the repository you are merging, as ordinary commits under `refs/merge-memory`. They are not parents of the real merge and they are not on your branch.
+
+## Usage
+
+While a merge is in progress and the index still has unmerged paths, before any edits:
+
+```sh
+git mememe snapshot <name>
+```
+
+Finish the merge. Extra fixes can be in the merge commit or in later commits. When `git status` is clean (an untracked file counts as dirty):
+
+```sh
+git mememe record <name>
+```
+
+On the next hop, once that merge is conflicted again:
+
+```sh
+git mememe apply <name>
+```
+
+`view` with no name lists every mememe. `view <name>` shows one.
+
+Git dispatches `git mememe` to the `git-mememe` binary on `PATH`. The topics install hook (`bash .topics-install` from the topics workdir) builds the release binary into `~/.local/bin` when sources are newer than the installed binary. `git mememe --help` is rewritten by Git into a man-page lookup; `git mememe help` prints the command list.
+
+## snapshot
+
+Requires `MERGE_HEAD` and at least one unmerged path.
+
+It builds a tree of the repository as it sits. Unmerged paths are stored as the bytes on disk, conflict markers included. Every other path is the stage-0 blob already in the index. The tree is written with `git hash-object` and `git mktree`, so the index, `HEAD`, and `MERGE_HEAD` stay put.
+
+That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). When this name already has a recorded resolution, that resolution is the new commit's first parent. The commit is stored at `refs/merge-memory/pending/<name>`, replacing any earlier pending snapshot of the same name. Aborting the merge leaves the recorded ref where it is.
+
+## record
+
+Requires the pending snapshot for this name and a clean worktree. `HEAD` must be a commit. That commit is the result to replay, including fixup commits made after the merge.
+
+It creates a link commit whose tree is `HEAD^{tree}`. The first parent is the unresolved snapshot, the second parent is `HEAD`, and the subject is `RESOLUTION`. Because the unresolved snapshot is the first parent, `git show` on the link is the human delta from the conflicted tree to the finished tree.
+
+One ref transaction then points `refs/merge-memory/<name>` at the link and deletes `refs/merge-memory/pending/<name>`. Recording the same name again appends: the new unresolved commit's first parent is the previous link, so older recordings stay reachable.
+
+## apply
+
+Requires a recorded resolution for this name and a merge in progress. A snapshot that was never recorded is `not recorded`.
+
+For each path that differs between the unresolved snapshot and the recorded result, it replays with a three-way merge:
+
+- base is the unresolved blob
+- ours is the file in the current worktree
+- theirs is the blob from the recorded result
+
+When the worktree still matches the unresolved blob, the recorded result is taken whole. That is how an edit outside the conflict comes back, and how a resolution whose markers still match is applied. When the recorded blob matches the unresolved blob, the current worktree is kept. Otherwise `git merge-file` merges the three texts.
+
+A clean result is written into the worktree and staged. A result that still conflicts is left untouched, so a path that was unmerged stays unmerged. A blob that contains a NUL byte is reported as binary and left alone. An added file is created and staged. A deleted file is removed from the worktree and the index. Paths outside that unresolved-versus-final diff are left alone.
+
+Each replayed path prints `<path> applied`, `<path> conflict`, or `<path> binary`. The command exits 0 only when every one of those paths applied. Clean paths are still written when another path conflicts.
+
+## view
+
+`git mememe view` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot) and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.
+
+`git mememe view <name>` shows that record: the unresolved commit, the resolution link, and the final commit (`HEAD` at record time), then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line. Earlier recordings of the same name are counted as `N older`.
+
+Colors are always on, including when stdout is a pipe.
+
+## Names
+
+A name is one ref component. It starts with a letter or digit and continues with letters, digits, `.`, `_`, `+`, or `-`. The name `pending` is reserved, because that component is the pending-ref prefix. The name is the only selector. There is no automatic match on the conflict text.
+
+## Refs
+
+| Ref | What it holds |
+| --- | --- |
+| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced on every `snapshot` of that name. |
+| `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. |
