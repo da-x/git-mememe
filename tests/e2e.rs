@@ -1113,6 +1113,87 @@ fn view_lists_names_in_columns() {
     assert_eq!(recorded_at, pending_at);
 }
 
+#[test]
+fn delete_removes_a_recorded_name_and_leaves_another() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["snapshot", "other"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    let recorded = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let other = repo.ref_sha("refs/merge-memory/pending/other").unwrap();
+    let head = repo.head();
+    let out = repo.mememe(&["delete", "fix-5-4"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "deleted fix-5-4\n");
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/other").unwrap(), other);
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.must(&["cat-file", "-t", &recorded]), "commit");
+}
+
+#[test]
+fn delete_removes_a_pending_snapshot() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let out = repo.mememe(&["delete", "fix-5-4"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "deleted fix-5-4\n");
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn delete_removes_recorded_and_pending_together() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "--force", "fix-5-4"]));
+    assert!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").is_some());
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_some());
+    let out = saved.repo.mememe(&["delete", "fix-5-4"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "deleted fix-5-4\n");
+    assert!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+}
+
+#[test]
+fn delete_unknown_or_invalid_name_leaves_the_ref() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let missing = saved.repo.mememe(&["delete", "missing"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    for name in ["pending", "../x"] {
+        assert_fail(&saved.repo.mememe(&["delete", name]));
+        assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    }
+}
+
+#[test]
+fn delete_during_a_merge_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["delete", "fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
 fn strip_ansi(text: &str) -> String {
     let mut out = String::new();
     let bytes = text.as_bytes();

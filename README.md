@@ -58,6 +58,10 @@ Either way, record creates one fix commit. Its tree is the result tree, its only
 
 One ref transaction then points `refs/merge-memory/<name>` at the fix commit and deletes `refs/merge-memory/pending/<name>`. Recording the same name again moves that ref to the new fix commit.
 
+## delete
+
+`git mememe delete <name>` removes that name from merge memory. It deletes `refs/merge-memory/<name>` and `refs/merge-memory/pending/<name>`, whichever of them exist, in one ref transaction. Each delete is checked against the ref's current sha. The commits stay in the object database. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing name prints `no such mememe: <name>` and exits 1. Success prints `deleted <name>`.
+
 ## fixup
 
 Temporary. `git mememe fixup` rewrites stored mememes into the two-commit form. An unresolved commit that is missing merge parents gains `Ours` and `Theirs` from its message. A resolution with extra parents becomes a fix commit whose only parent is that unresolved commit. The tree, message, author, and committer stay as they were. A mememe that is already in the new form is left unchanged. `HEAD` and the index stay put.
@@ -94,5 +98,5 @@ A name is one ref component. It starts with a letter or digit and continues with
 
 | Ref | What it holds |
 | --- | --- |
-| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. |
-| `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. |
+| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. Removed by `delete`. |
+| `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. Removed by `delete`. |

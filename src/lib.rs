@@ -2,6 +2,7 @@
 
 pub mod apply;
 pub mod conflict;
+pub mod delete;
 pub mod fixup;
 pub mod git;
 pub mod memory;
@@ -35,6 +36,8 @@ enum Cmd {
         #[arg(long)]
         staged: bool,
     },
+    /// Delete the recorded resolution and pending snapshot for `name`.
+    Delete { name: String },
     /// Replay a recorded resolution onto the current conflict.
     Apply { name: String },
     /// Show one resolution, or list them when no name is given.
@@ -48,6 +51,7 @@ pub fn run() -> Result<()> {
     match cli.cmd {
         Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
+        Cmd::Delete { name } => delete::delete(&name),
         Cmd::Apply { name } => {
             if !apply::apply(&name)? {
                 std::process::exit(1);
