@@ -11,13 +11,11 @@ struct ViewModel {
     name: String,
     recorded: Option<Recorded>,
     pending: Option<CommitLine>,
-    older: usize,
 }
 
 struct Recorded {
     unresolved: CommitLine,
     resolution: CommitLine,
-    final_commit: CommitLine,
     paths: Vec<PathChange>,
 }
 
@@ -72,23 +70,18 @@ fn load(git: &Git, name: &str) -> Result<ViewModel> {
     }
     let recorded = recorded_sha.as_ref().map(|sha| load_recorded(git, sha)).transpose()?;
     let pending = pending_sha.as_ref().map(|sha| commit_line(git, sha)).transpose()?;
-    let older = match &recorded_sha {
-        Some(sha) => older_count(git, sha)?,
-        None => 0,
-    };
-    Ok(ViewModel { name: name.to_string(), recorded, pending, older })
+    Ok(ViewModel { name: name.to_string(), recorded, pending })
 }
 
 fn load_recorded(git: &Git, link: &str) -> Result<Recorded> {
     let parents = git.parents(link)?;
-    if parents.len() < 2 {
+    if parents.len() != 1 {
         bail!("corrupt mememe");
     }
     let unresolved = &parents[0];
-    let final_sha = &parents[1];
-    let stats = git.numstat(unresolved, final_sha)?;
+    let stats = git.numstat(unresolved, link)?;
     let mut paths = Vec::new();
-    for diff in git.diff_raw(unresolved, final_sha)? {
+    for diff in git.diff_raw(unresolved, link)? {
         let stat = stats.iter().find(|item| item.path == diff.path);
         let (plus, minus) = stat.map(|item| (item.plus, item.minus)).unwrap_or((0, 0));
         paths.push(PathChange { kind: kind_of(git, &diff)?, path: diff.path, plus, minus });
@@ -97,7 +90,6 @@ fn load_recorded(git: &Git, link: &str) -> Result<Recorded> {
     Ok(Recorded {
         unresolved: commit_line(git, unresolved)?,
         resolution: commit_line(git, link)?,
-        final_commit: commit_line(git, final_sha)?,
         paths,
     })
 }
@@ -119,24 +111,6 @@ fn kind_of(git: &Git, diff: &RawDiff) -> Result<Kind> {
 
 fn commit_line(git: &Git, sha: &str) -> Result<CommitLine> {
     Ok(CommitLine { sha: git.short(sha)?, subject: git.subject(sha)? })
-}
-
-fn older_count(git: &Git, link: &str) -> Result<usize> {
-    let mut count = 0;
-    let mut link = link.to_string();
-    let mut seen = std::collections::BTreeSet::new();
-    loop {
-        if !seen.insert(link.clone()) {
-            break;
-        }
-        let parents = git.parents(&link)?;
-        if parents.len() < 3 {
-            break;
-        }
-        count += 1;
-        link = parents[2].clone();
-    }
-    Ok(count)
 }
 
 fn load_list(git: &Git) -> Result<Vec<ListRow>> {
@@ -192,7 +166,7 @@ fn render(model: &ViewModel) -> String {
 
     let mut labels = Vec::new();
     if model.recorded.is_some() {
-        labels.extend(["unresolved", "resolution", "final"]);
+        labels.extend(["unresolved", "resolution"]);
     } else if model.pending.is_some() {
         labels.push("unresolved");
     }
@@ -205,7 +179,6 @@ fn render(model: &ViewModel) -> String {
     if let Some(recorded) = &model.recorded {
         push_sha(&mut out, "unresolved", label_width, &recorded.unresolved);
         push_sha(&mut out, "resolution", label_width, &recorded.resolution);
-        push_sha(&mut out, "final", label_width, &recorded.final_commit);
         if !recorded.paths.is_empty() {
             out.push('\n');
             let path_width =
@@ -223,11 +196,6 @@ fn render(model: &ViewModel) -> String {
             out.push('\n');
             push_sha(&mut out, "pending", label_width, pending);
         }
-    }
-    if model.older > 0 {
-        out.push('\n');
-        out.push_str(&paint(Style::new().fg::<DustyGray>(), &format!("{} older", model.older)));
-        out.push('\n');
     }
     out
 }

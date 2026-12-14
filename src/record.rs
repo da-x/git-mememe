@@ -8,14 +8,9 @@ pub fn record(name: &str, staged: bool) -> Result<()> {
     let git = Git::discover()?;
     let pending_name = memory::pending_ref(name);
     let pending = git.try_rev(&pending_name)?.ok_or_else(|| anyhow!("no snapshot for {name}"))?;
-    let result = if staged { staged_merge(&git)? } else { finished_head(&git)? };
-    let tree = git.rev_parse(&format!("{result}^{{tree}}"))?;
+    let tree = if staged { staged_tree(&git)? } else { finished_tree(&git)? };
     let message = format!("RESOLUTION\n\nName: {name}\n");
-    let mut link_parents = vec![pending.clone(), result];
-    if let Some(prev) = git.try_rev(&memory::recorded_ref(name))? {
-        link_parents.push(prev);
-    }
-    let link = git.commit_tree(&tree, &link_parents, &message)?;
+    let link = git.commit_tree(&tree, &[pending.clone()], &message)?;
     let script = format!(
         "start\nupdate {} {link}\ndelete {pending_name} {pending}\nprepare\ncommit\n",
         memory::recorded_ref(name)
@@ -23,17 +18,19 @@ pub fn record(name: &str, staged: bool) -> Result<()> {
     git.update_ref_tx(&script)
 }
 
-fn finished_head(git: &Git) -> Result<String> {
+fn finished_tree(git: &Git) -> Result<String> {
     if !git.porcelain()?.is_empty() {
         bail!("worktree is not clean");
     }
-    git.try_rev("HEAD^{commit}")?.ok_or_else(|| anyhow!("HEAD is not a commit"))
+    git.try_rev("HEAD^{commit}")?.ok_or_else(|| anyhow!("HEAD is not a commit"))?;
+    git.rev_parse("HEAD^{tree}")
 }
 
-fn staged_merge(git: &Git) -> Result<String> {
-    let head = git.try_rev("HEAD^{commit}")?.ok_or_else(|| anyhow!("HEAD is not a commit"))?;
-    let merge_heads = git.merge_heads()?;
-    if merge_heads.is_empty() {
+fn staged_tree(git: &Git) -> Result<String> {
+    if git.try_rev("HEAD^{commit}")?.is_none() {
+        bail!("HEAD is not a commit");
+    }
+    if git.merge_heads()?.is_empty() {
         bail!("no merge in progress");
     }
     if git.stages()?.iter().any(|entry| entry.stage != 0) {
@@ -45,18 +42,5 @@ fn staged_merge(git: &Git) -> Result<String> {
     if git.has_untracked()? {
         bail!("untracked files");
     }
-    let message = merge_message(git)?;
-    let tree = git.write_tree()?;
-    let mut parents = vec![head];
-    parents.extend(merge_heads);
-    git.commit_tree(&tree, &parents, &message)
-}
-
-fn merge_message(git: &Git) -> Result<String> {
-    let raw = git.read_git_file("MERGE_MSG")?.unwrap_or_default();
-    let message = git.strip_comments(&raw)?;
-    if message.trim().is_empty() {
-        bail!("empty merge message");
-    }
-    Ok(message)
+    git.write_tree()
 }

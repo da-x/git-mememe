@@ -4,13 +4,12 @@ fn line(sha: &str, subject: &str) -> CommitLine {
     CommitLine { sha: sha.to_string(), subject: subject.to_string() }
 }
 
-fn model(recorded: bool, pending: bool, older: usize) -> ViewModel {
+fn model(recorded: bool, pending: bool) -> ViewModel {
     ViewModel {
         name: "fix-5-4".to_string(),
         recorded: recorded.then(|| Recorded {
             unresolved: line("abcdef123456", "UNRESOLVED MERGE"),
             resolution: line("123456abcdef", "RESOLUTION"),
-            final_commit: line("fedcba654321", "Merge feature into release/5.4"),
             paths: vec![
                 PathChange {
                     path: "src/foo.c".to_string(),
@@ -22,7 +21,6 @@ fn model(recorded: bool, pending: bool, older: usize) -> ViewModel {
             ],
         }),
         pending: pending.then(|| line("999999999999", "UNRESOLVED MERGE")),
-        older,
     }
 }
 
@@ -43,16 +41,14 @@ fn style_bytes() {
 
 #[test]
 fn recorded_view_is_colored() {
-    let text = render(&model(true, false, 2));
+    let text = render(&model(true, false));
     assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
     assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
     assert!(!text.contains("pending"));
     assert!(text.contains("\u{1b}[35mabcdef123456\u{1b}[0m"));
     assert!(text.contains("\u{1b}[35m123456abcdef\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[35mfedcba654321\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246munresolved\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246mresolution\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[38;5;246mfinal\u{1b}[0m"));
     assert!(text.contains("\u{1b}[2mUNRESOLVED MERGE\u{1b}[0m"));
     assert!(text.contains("\u{1b}[31msrc/foo.c\u{1b}[0m"));
     assert!(text.contains("\u{1b}[32msrc/bar.c\u{1b}[0m"));
@@ -60,35 +56,30 @@ fn recorded_view_is_colored() {
     assert!(text.contains("\u{1b}[31m-6\u{1b}[0m"));
     assert!(text.contains(" conflict\n") || text.contains("  conflict\n"));
     assert!(text.contains("extra\n"));
-    assert!(text.contains("\u{1b}[38;5;246m2 older\u{1b}[0m"));
     let visible = strip(&text);
     let lines: Vec<&str> = visible.lines().collect();
     let unresolved = lines.iter().find(|line| line.starts_with("unresolved")).unwrap();
     let resolution = lines.iter().find(|line| line.starts_with("resolution")).unwrap();
-    let final_line = lines.iter().find(|line| line.starts_with("final")).unwrap();
     assert!(unresolved[12..].starts_with("abcdef123456"));
     assert!(resolution[12..].starts_with("123456abcdef"));
-    assert!(final_line[12..].starts_with("fedcba654321"));
 }
 
 #[test]
 fn pending_only_skips_final() {
-    let text = render(&model(false, true, 0));
+    let text = render(&model(false, true));
     assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
     assert!(!text.contains("recorded"));
     assert!(!text.contains("final"));
     assert!(text.contains("\u{1b}[35m999999999999\u{1b}[0m"));
-    assert!(!text.contains("older"));
 }
 
 #[test]
 fn recorded_and_pending() {
-    let text = render(&model(true, true, 0));
+    let text = render(&model(true, true));
     assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
     assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246mpending\u{1b}[0m"));
     assert!(text.contains("\u{1b}[35m999999999999\u{1b}[0m"));
-    assert!(text.contains("final"));
 }
 
 #[test]

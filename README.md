@@ -26,7 +26,7 @@ Or leave the merge uncommitted. Stage the whole resolution first: no unmerged pa
 git mememe record --staged <name>
 ```
 
-`--staged` creates the merge commit from the index. `HEAD`, the index, the worktree, and `MERGE_HEAD` stay as they were.
+`--staged` records the index as the fix commit. `HEAD`, the index, the worktree, and `MERGE_HEAD` stay as they were.
 
 On the next hop, once that merge is conflicted again:
 
@@ -44,19 +44,19 @@ Requires `MERGE_HEAD` and at least one unmerged path.
 
 It builds a tree of the repository as it sits. Unmerged paths are stored as the bytes on disk, conflict markers included. Every other path is the stage-0 blob already in the index. The tree is written with `git hash-object` and `git mktree`, so the index, `HEAD`, and `MERGE_HEAD` stay put.
 
-That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). The parents are the ones `git commit` would write after `git add` of those conflicted paths: `HEAD`, then every commit in `MERGE_HEAD`. The commit is stored at `refs/merge-memory/pending/<name>`. If that ref already exists, snapshot fails with `snapshot exists` unless `--force` is given, which replaces the pending snapshot. The recorded ref stays either way. Aborting the merge leaves both refs where they are.
+That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). The parents are the ones `git commit` would write after `git add` of those conflicted paths: `HEAD`, then every commit in `MERGE_HEAD`. `git show` on that commit is the combined diff, so it presents the hunks that match neither parent. The commit is stored at `refs/merge-memory/pending/<name>`. If that ref already exists, snapshot fails with `snapshot exists` unless `--force` is given, which replaces the pending snapshot. The recorded ref stays either way. Aborting the merge leaves both refs where they are.
 
 ## record
 
-Requires the pending snapshot for this name. The result to replay is either `HEAD` or, with `--staged`, a merge commit created from the index.
+Requires the pending snapshot for this name. The result to replay is the tree of `HEAD`, or, with `--staged`, the tree of the index.
 
-Without `--staged`, the worktree must be clean (an untracked file counts as dirty) and `HEAD` must be a commit. That commit is the result, including fixup commits made after the merge.
+Without `--staged`, the worktree must be clean (an untracked file counts as dirty) and `HEAD` must be a commit. That tree is the result, including fixup commits made after the merge.
 
-With `--staged`, a merge must be in progress and the resolution must already be staged. The index must contain no unmerged paths. The worktree must match the index, and there must be no untracked files. Staged differences against `HEAD` are the merge result. `git write-tree` reads the index into a tree. `git commit-tree` writes a merge commit with that tree, parents `HEAD` and each `MERGE_HEAD`, and the `MERGE_MSG` text after comment lines are stripped. Neither command updates a ref or the index, so `HEAD`, the worktree, and the in-progress merge stay put. That new commit is the result.
+With `--staged`, a merge must be in progress and the resolution must already be staged. The index must contain no unmerged paths. The worktree must match the index, and there must be no untracked files. Staged differences against `HEAD` are the merge result. `git write-tree` reads the index into a tree and does not update a ref or the index, so `HEAD`, the worktree, and the in-progress merge stay put.
 
-Either way, record creates a link commit whose tree is the result tree. The first parent is the unresolved snapshot, the second parent is the result, and the subject is `RESOLUTION`. Because the unresolved snapshot is the first parent, `git show` on the link is the human delta from the conflicted tree to the finished tree.
+Either way, record creates one fix commit. Its tree is the result tree, its only parent is the unresolved snapshot, and its subject is `RESOLUTION`. `git show` on it is the diff from the conflicted tree to the finished tree, including edits outside the conflict hunks. No other commit is written. `record --staged` reads the index with `git write-tree` and does not create a merge commit of its own.
 
-One ref transaction then points `refs/merge-memory/<name>` at the link and deletes `refs/merge-memory/pending/<name>`. Recording the same name again appends: the new link's third parent is the previous link, so older recordings stay reachable.
+One ref transaction then points `refs/merge-memory/<name>` at the fix commit and deletes `refs/merge-memory/pending/<name>`. Recording the same name again moves that ref to the new fix commit.
 
 ## apply
 
@@ -78,7 +78,7 @@ Each replayed path prints `<path> applied`, `<path> conflict`, or `<path> binary
 
 `git mememe view` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot) and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.
 
-`git mememe view <name>` shows that record: the unresolved commit, the resolution link, and the final commit (`HEAD` at record time), then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line. Earlier recordings of the same name are counted as `N older`.
+`git mememe view <name>` shows that record: the unresolved commit and the fix commit, then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line.
 
 Colors are always on, including when stdout is a pipe.
 

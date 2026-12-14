@@ -98,29 +98,6 @@ impl Repo {
         }
     }
 
-    fn git_file(&self, name: &str) -> String {
-        let rel = self.must(&["rev-parse", "--git-path", name]);
-        std::fs::read_to_string(self.path().join(rel)).unwrap()
-    }
-
-    fn strip_comments(&self, message: &str) -> String {
-        let mut child = Command::new("git")
-            .current_dir(self.path())
-            .args(["stripspace", "--strip-comments"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        {
-            let mut stdin = child.stdin.take().unwrap();
-            std::io::Write::write_all(&mut stdin, message.as_bytes()).unwrap();
-        }
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "stripspace\n{}", String::from_utf8_lossy(&out.stderr));
-        String::from_utf8(out.stdout).unwrap()
-    }
-
     fn merge(&self, branch: &str, style: &str) -> bool {
         let setting = format!("merge.conflictStyle={style}");
         let out = self.git(&["-c", &setting, "merge", "--no-edit", branch]);
@@ -264,6 +241,7 @@ fn snapshot_diff3_keeps_index_and_markers() {
     assert!(message.contains("Name: fix-5-4"));
     assert!(message.contains(&format!("Ours: {head}")));
     assert!(message.contains(&format!("Theirs: {merge_head}")));
+    assert!(repo.must(&["show", "--format=", &pending]).contains("<<<<<<<"));
 }
 
 #[test]
@@ -462,13 +440,19 @@ fn record_rejects_untracked_file() {
 fn record_clean_merge_points_at_head_tree() {
     let repo = pending_after_merge();
     let head = repo.head();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
     assert_ok(&repo.mememe(&["record", "fix-5-4"]));
     assert_eq!(repo.head(), head);
     assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    let link = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
     assert_eq!(
-        repo.must(&["rev-parse", "HEAD^{tree}"]),
-        repo.must(&["rev-parse", "refs/merge-memory/fix-5-4^{tree}"])
+        repo.must(&["rev-parse", &format!("{link}^{{tree}}")]),
+        repo.must(&["rev-parse", "HEAD^{tree}"])
     );
+    assert_eq!(repo.must(&["log", "-1", "--format=%P", &link]), pending);
+    let shown = repo.must(&["show", "--format=", &link]);
+    assert!(shown.contains("RESOLVED"));
+    assert!(!shown.contains("diff --cc"));
 }
 
 #[test]
@@ -509,7 +493,6 @@ fn record_staged_keeps_the_merge_in_progress() {
     let foo = repo.read("foo.c");
     let bar = repo.read("bar.c");
     let tree = repo.must(&["write-tree"]);
-    let subject = repo.strip_comments(&repo.git_file("MERGE_MSG"));
     assert_ok(&repo.mememe(&["record", "--staged", "fix-5-4"]));
     assert_eq!(repo.head(), head);
     assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
@@ -521,21 +504,7 @@ fn record_staged_keeps_the_merge_in_progress() {
     let link = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
     assert_eq!(repo.must(&["log", "-1", "--format=%s", &link]), "RESOLUTION");
     assert_eq!(repo.must(&["rev-parse", &format!("{link}^{{tree}}")]), tree);
-    assert_eq!(repo.must(&["rev-parse", &format!("{link}^1")]), pending);
-    let final_commit = repo.must(&["rev-parse", &format!("{link}^2")]);
-    assert_eq!(repo.must(&["rev-parse", &format!("{final_commit}^{{tree}}")]), tree);
-    assert_eq!(
-        repo.must(&["log", "-1", "--format=%P", &final_commit]),
-        format!("{head} {merge_head}")
-    );
-    assert_eq!(
-        repo.must(&["log", "-1", "--format=%s", &final_commit]),
-        subject.lines().next().unwrap()
-    );
-    assert!(repo
-        .must(&["log", "-1", "--format=%b", &final_commit])
-        .lines()
-        .all(|line| !line.starts_with('#')));
+    assert_eq!(repo.must(&["log", "-1", "--format=%P", &link]), pending);
 }
 
 #[test]
@@ -644,7 +613,7 @@ fn record_rejects_resolved_but_uncommitted() {
 }
 
 #[test]
-fn second_record_keeps_the_previous_pair() {
+fn second_record_replaces_the_ref() {
     let saved = saved("diff3");
     let link1 = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
     replay(&saved, "diff3");
@@ -654,7 +623,6 @@ fn second_record_keeps_the_previous_pair() {
     saved.repo.write("foo.c", "line1\nRESOLVED\nline3\n");
     saved.repo.write("bar.c", "bar-fixed\n");
     finish_merge(&saved.repo);
-    let result = saved.repo.head();
     assert_ok(&saved.repo.mememe_at(
         &["record", "fix-5-4"],
         &[
@@ -669,13 +637,10 @@ fn second_record_keeps_the_previous_pair() {
         saved.repo.must(&["log", "-1", "--format=%P", &unresolved]),
         format!("{head} {merge_head}")
     );
-    assert_eq!(
-        saved.repo.must(&["log", "-1", "--format=%P", &link2]),
-        format!("{unresolved} {result} {link1}")
-    );
+    assert_eq!(saved.repo.must(&["log", "-1", "--format=%P", &link2]), unresolved);
     let out = saved.repo.mememe(&["view", "fix-5-4"]);
     assert_ok(&out);
-    assert!(stdout(&out).contains("1 older"));
+    assert!(!stdout(&out).contains("older"));
 }
 
 #[test]
@@ -921,7 +886,6 @@ fn view_recorded_colors_conflict_and_extra() {
     assert!(text.contains("\u{1b}[35m"));
     assert!(text.contains("\u{1b}[38;5;246munresolved\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246mresolution\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[38;5;246mfinal\u{1b}[0m"));
     assert!(text.contains("\u{1b}[31mfoo.c\u{1b}[0m"));
     assert!(text.contains("\u{1b}[32mbar.c\u{1b}[0m"));
     assert!(text.contains("conflict"));

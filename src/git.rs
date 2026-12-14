@@ -154,10 +154,6 @@ impl Git {
         Ok(Some(std::fs::read_to_string(&path).with_context(|| format!("read {name}"))?))
     }
 
-    pub fn strip_comments(&self, message: &str) -> Result<String> {
-        self.stdin_text(&["stripspace", "--strip-comments"], message.as_bytes())
-    }
-
     fn git_path(&self, name: &str) -> Result<PathBuf> {
         let text = self.text(&["rev-parse", "--git-path", name])?;
         let path = PathBuf::from(text.trim());

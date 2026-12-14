@@ -20,10 +20,10 @@ pub fn apply(name: &str) -> Result<bool> {
         bail!("no merge in progress");
     }
     let parents = git.parents(&recorded)?;
-    if parents.len() < 2 {
+    if parents.len() != 1 {
         bail!("corrupt mememe: {name}");
     }
-    let mut diffs = git.diff_raw(&parents[0], &parents[1])?;
+    let mut diffs = git.diff_raw(&parents[0], &recorded)?;
     diffs.sort_by(|left, right| left.path.cmp(&right.path));
     let mut clean = true;
     for diff in &diffs {
