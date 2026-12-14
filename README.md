@@ -2,7 +2,7 @@
 
 `git-mememe` remembers a conflicted merge under a name you choose, then replays that memory onto a later merge of the same work. It keeps the conflict resolutions and the edits made outside the conflict hunks, such as a build fix on the new upstream.
 
-A merge chain (`git prop`, `check_merge_chain`) merges the feature again from scratch on every hop. `git rerere` stores a resolution only when the conflict hunk text matches exactly, including the diff3 base, and it never stores an edit that sits outside a conflict. The next hop asks for both pieces of work again. A mememe records the whole finished tree against the unresolved tree, so both come back together.
+A merge chain merges the feature again from scratch on every hop. `git rerere` stores a resolution only when the conflict hunk text matches exactly, including the diff3 base, and it never stores an edit that sits outside a conflict. The next hop asks for both pieces of work again. A mememe records the whole finished tree against the unresolved tree, so both come back together.
 
 The records live in the repository you are merging, as ordinary commits under `refs/merge-memory`. They are not parents of the real merge and they are not on your branch.
 
