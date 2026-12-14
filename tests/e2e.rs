@@ -258,6 +258,12 @@ fn snapshot_diff3_keeps_index_and_markers() {
     assert_eq!(repo.stages(), stages);
     let blob = repo.must_bytes(&["cat-file", "blob", "refs/merge-memory/pending/fix-5-4:foo.c"]);
     assert_eq!(blob, disk);
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    assert_eq!(repo.must(&["log", "-1", "--format=%P", &pending]), format!("{head} {merge_head}"));
+    let message = repo.must(&["log", "-1", "--format=%B", &pending]);
+    assert!(message.contains("Name: fix-5-4"));
+    assert!(message.contains(&format!("Ours: {head}")));
+    assert!(message.contains(&format!("Theirs: {merge_head}")));
 }
 
 #[test]
@@ -332,6 +338,8 @@ fn snapshot_force_replaces_pending_and_leaves_recorded() {
     replay(&saved, "diff3");
     assert_ok(&saved.repo.mememe(&["snapshot", "fix-5-4"]));
     let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let head = saved.repo.head();
+    let merge_head = saved.repo.must(&["rev-parse", "MERGE_HEAD"]);
     let out = saved.repo.mememe(&["snapshot", "fix-5-4"]);
     assert_fail(&out);
     assert!(stderr(&out).contains("snapshot exists: fix-5-4"));
@@ -347,7 +355,10 @@ fn snapshot_force_replaces_pending_and_leaves_recorded() {
     assert_ne!(replaced, pending);
     assert_ne!(replaced, recorded);
     assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
-    assert_eq!(saved.repo.must(&["rev-parse", &format!("{replaced}^1")]), recorded);
+    assert_eq!(
+        saved.repo.must(&["log", "-1", "--format=%P", &replaced]),
+        format!("{head} {merge_head}")
+    );
 }
 
 #[test]
@@ -638,9 +649,12 @@ fn second_record_keeps_the_previous_pair() {
     let link1 = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
     replay(&saved, "diff3");
     assert_ok(&saved.repo.mememe(&["snapshot", "fix-5-4"]));
+    let head = saved.repo.head();
+    let merge_head = saved.repo.must(&["rev-parse", "MERGE_HEAD"]);
     saved.repo.write("foo.c", "line1\nRESOLVED\nline3\n");
     saved.repo.write("bar.c", "bar-fixed\n");
     finish_merge(&saved.repo);
+    let result = saved.repo.head();
     assert_ok(&saved.repo.mememe_at(
         &["record", "fix-5-4"],
         &[
@@ -651,7 +665,14 @@ fn second_record_keeps_the_previous_pair() {
     let link2 = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
     assert_ne!(link1, link2);
     let unresolved = saved.repo.must(&["rev-parse", &format!("{link2}^1")]);
-    assert_eq!(saved.repo.must(&["rev-parse", &format!("{unresolved}^1")]), link1);
+    assert_eq!(
+        saved.repo.must(&["log", "-1", "--format=%P", &unresolved]),
+        format!("{head} {merge_head}")
+    );
+    assert_eq!(
+        saved.repo.must(&["log", "-1", "--format=%P", &link2]),
+        format!("{unresolved} {result} {link1}")
+    );
     let out = saved.repo.mememe(&["view", "fix-5-4"]);
     assert_ok(&out);
     assert!(stdout(&out).contains("1 older"));

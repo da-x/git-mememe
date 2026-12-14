@@ -134,6 +134,18 @@ impl Git {
         Ok(!bytes.is_empty())
     }
 
+    pub fn merge_heads(&self) -> Result<Vec<String>> {
+        let Some(text) = self.read_git_file("MERGE_HEAD")? else {
+            return Ok(Vec::new());
+        };
+        Ok(text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
     pub fn read_git_file(&self, name: &str) -> Result<Option<String>> {
         let path = self.git_path(name)?;
         if !path.is_file() {

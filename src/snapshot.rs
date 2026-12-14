@@ -11,7 +11,10 @@ pub fn snapshot(name: &str, force: bool) -> Result<()> {
     if !force && git.try_rev(&pending_name)?.is_some() {
         bail!("snapshot exists: {name}");
     }
-    let theirs = git.try_rev("MERGE_HEAD")?.ok_or_else(|| anyhow!("no merge in progress"))?;
+    let merge_heads = git.merge_heads()?;
+    let Some(theirs) = merge_heads.first().cloned() else {
+        bail!("no merge in progress");
+    };
     let stages = git.stages()?;
     let unmerged: BTreeSet<String> = stages
         .iter()
@@ -39,10 +42,8 @@ pub fn snapshot(name: &str, force: bool) -> Result<()> {
     }
     let tree = write_tree(&git, &files)?;
     let message = format!("UNRESOLVED MERGE\n\nName: {name}\nOurs: {ours}\nTheirs: {theirs}\n");
-    let mut parents = Vec::new();
-    if let Some(prev) = git.try_rev(&memory::recorded_ref(name))? {
-        parents.push(prev);
-    }
+    let mut parents = vec![ours];
+    parents.extend(merge_heads);
     let commit = git.commit_tree(&tree, &parents, &message)?;
     git.update_ref(&pending_name, &commit)
 }

@@ -11,7 +11,11 @@ pub fn record(name: &str, staged: bool) -> Result<()> {
     let result = if staged { staged_merge(&git)? } else { finished_head(&git)? };
     let tree = git.rev_parse(&format!("{result}^{{tree}}"))?;
     let message = format!("RESOLUTION\n\nName: {name}\n");
-    let link = git.commit_tree(&tree, &[pending.clone(), result], &message)?;
+    let mut link_parents = vec![pending.clone(), result];
+    if let Some(prev) = git.try_rev(&memory::recorded_ref(name))? {
+        link_parents.push(prev);
+    }
+    let link = git.commit_tree(&tree, &link_parents, &message)?;
     let script = format!(
         "start\nupdate {} {link}\ndelete {pending_name} {pending}\nprepare\ncommit\n",
         memory::recorded_ref(name)
@@ -28,7 +32,7 @@ fn finished_head(git: &Git) -> Result<String> {
 
 fn staged_merge(git: &Git) -> Result<String> {
     let head = git.try_rev("HEAD^{commit}")?.ok_or_else(|| anyhow!("HEAD is not a commit"))?;
-    let merge_heads = merge_heads(git)?;
+    let merge_heads = git.merge_heads()?;
     if merge_heads.is_empty() {
         bail!("no merge in progress");
     }
@@ -46,18 +50,6 @@ fn staged_merge(git: &Git) -> Result<String> {
     let mut parents = vec![head];
     parents.extend(merge_heads);
     git.commit_tree(&tree, &parents, &message)
-}
-
-fn merge_heads(git: &Git) -> Result<Vec<String>> {
-    let Some(text) = git.read_git_file("MERGE_HEAD")? else {
-        return Ok(Vec::new());
-    };
-    Ok(text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_string)
-        .collect())
 }
 
 fn merge_message(git: &Git) -> Result<String> {

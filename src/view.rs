@@ -130,15 +130,11 @@ fn older_count(git: &Git, link: &str) -> Result<usize> {
             break;
         }
         let parents = git.parents(&link)?;
-        if parents.is_empty() {
-            break;
-        }
-        let unresolved_parents = git.parents(&parents[0])?;
-        if unresolved_parents.is_empty() {
+        if parents.len() < 3 {
             break;
         }
         count += 1;
-        link = unresolved_parents[0].clone();
+        link = parents[2].clone();
     }
     Ok(count)
 }

@@ -44,7 +44,7 @@ Requires `MERGE_HEAD` and at least one unmerged path.
 
 It builds a tree of the repository as it sits. Unmerged paths are stored as the bytes on disk, conflict markers included. Every other path is the stage-0 blob already in the index. The tree is written with `git hash-object` and `git mktree`, so the index, `HEAD`, and `MERGE_HEAD` stay put.
 
-That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). When this name already has a recorded resolution, that resolution is the new commit's first parent. The commit is stored at `refs/merge-memory/pending/<name>`. If that ref already exists, snapshot fails with `snapshot exists` unless `--force` is given, which replaces the pending snapshot. The recorded ref stays either way. Aborting the merge leaves both refs where they are.
+That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). The parents are the ones `git commit` would write after `git add` of those conflicted paths: `HEAD`, then every commit in `MERGE_HEAD`. The commit is stored at `refs/merge-memory/pending/<name>`. If that ref already exists, snapshot fails with `snapshot exists` unless `--force` is given, which replaces the pending snapshot. The recorded ref stays either way. Aborting the merge leaves both refs where they are.
 
 ## record
 
@@ -56,7 +56,7 @@ With `--staged`, a merge must be in progress and the resolution must already be 
 
 Either way, record creates a link commit whose tree is the result tree. The first parent is the unresolved snapshot, the second parent is the result, and the subject is `RESOLUTION`. Because the unresolved snapshot is the first parent, `git show` on the link is the human delta from the conflicted tree to the finished tree.
 
-One ref transaction then points `refs/merge-memory/<name>` at the link and deletes `refs/merge-memory/pending/<name>`. Recording the same name again appends: the new unresolved commit's first parent is the previous link, so older recordings stay reachable.
+One ref transaction then points `refs/merge-memory/<name>` at the link and deletes `refs/merge-memory/pending/<name>`. Recording the same name again appends: the new link's third parent is the previous link, so older recordings stay reachable.
 
 ## apply
 
