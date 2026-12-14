@@ -106,3 +106,7 @@ A name may contain `@TARGET@`. While a merge is in progress, that token is repla
 | --- | --- |
 | `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. Removed by `delete`. Moved by `rename`. |
 | `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. Removed by `delete`. Moved by `rename`. |
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -3,6 +3,7 @@ name = "git-mememe"
 version = "0.1.0"
 edition = "2021"
 authors = ["Dan Aloni <alonid@gmail.com>"]
+license = "MIT"
 description = "Remember a conflicted merge, including edits outside the conflict hunks"
 
 [dependencies]
