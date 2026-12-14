@@ -109,6 +109,25 @@ impl Git {
     }
 
     pub fn commit_tree(&self, tree: &str, parents: &[String], message: &str) -> Result<String> {
+        self.commit_tree_as(None, tree, parents, message)
+    }
+
+    pub fn recommit(&self, source: &CommitData, parents: &[String]) -> Result<String> {
+        self.commit_tree_as(Some(source), &source.tree, parents, &source.message)
+    }
+
+    pub fn read_commit(&self, sha: &str) -> Result<CommitData> {
+        let text = self.text(&["cat-file", "commit", sha])?;
+        parse_commit(sha, &text)
+    }
+
+    fn commit_tree_as(
+        &self,
+        source: Option<&CommitData>,
+        tree: &str,
+        parents: &[String],
+        message: &str,
+    ) -> Result<String> {
         let mut args = vec!["commit-tree".to_string(), tree.to_string()];
         for parent in parents {
             args.push("-p".to_string());
@@ -117,8 +136,24 @@ impl Git {
         args.push("-F".to_string());
         args.push("-".to_string());
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let text = self.stdin_text(&refs, message.as_bytes())?;
-        Ok(text.trim().to_string())
+        let output = if let Some(source) = source {
+            self.raw_env(
+                &refs,
+                Some(message.as_bytes()),
+                &[
+                    ("GIT_AUTHOR_NAME", source.author.name.as_str()),
+                    ("GIT_AUTHOR_EMAIL", source.author.email.as_str()),
+                    ("GIT_AUTHOR_DATE", source.author.date.as_str()),
+                    ("GIT_COMMITTER_NAME", source.committer.name.as_str()),
+                    ("GIT_COMMITTER_EMAIL", source.committer.email.as_str()),
+                    ("GIT_COMMITTER_DATE", source.committer.date.as_str()),
+                ],
+            )?
+        } else {
+            self.raw(&refs, Some(message.as_bytes()))?
+        };
+        let bytes = finish(&refs, output)?;
+        Ok(String::from_utf8_lossy(&bytes).trim().to_string())
     }
 
     pub fn write_tree(&self) -> Result<String> {
@@ -289,12 +324,19 @@ impl Git {
     }
 
     fn raw(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Output> {
+        self.raw_env(args, stdin, &[])
+    }
+
+    fn raw_env(&self, args: &[&str], stdin: Option<&[u8]>, env: &[(&str, &str)]) -> Result<Output> {
         let mut cmd = Command::new("git");
         cmd.current_dir(&self.root)
             .args(args)
             .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for (key, value) in env {
+            cmd.env(key, value);
+        }
         let mut child = cmd.spawn().context("git")?;
         if let Some(bytes) = stdin {
             use std::io::Write;
@@ -302,6 +344,61 @@ impl Git {
         }
         child.wait_with_output().context("git")
     }
+}
+
+pub struct CommitData {
+    pub sha: String,
+    pub tree: String,
+    pub parents: Vec<String>,
+    pub author: Identity,
+    pub committer: Identity,
+    pub message: String,
+}
+
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+    pub date: String,
+}
+
+fn parse_commit(sha: &str, text: &str) -> Result<CommitData> {
+    let (header, message) = text.split_once("\n\n").context("commit")?;
+    let mut tree = None;
+    let mut parents = Vec::new();
+    let mut author = None;
+    let mut committer = None;
+    for line in header.lines() {
+        if let Some(value) = line.strip_prefix("tree ") {
+            tree = Some(value.to_string());
+        } else if let Some(value) = line.strip_prefix("parent ") {
+            parents.push(value.to_string());
+        } else if let Some(value) = line.strip_prefix("author ") {
+            author = Some(parse_identity(value)?);
+        } else if let Some(value) = line.strip_prefix("committer ") {
+            committer = Some(parse_identity(value)?);
+        }
+    }
+    Ok(CommitData {
+        sha: sha.to_string(),
+        tree: tree.context("commit tree")?,
+        parents,
+        author: author.context("commit author")?,
+        committer: committer.context("commit committer")?,
+        message: message.to_string(),
+    })
+}
+
+fn parse_identity(value: &str) -> Result<Identity> {
+    let email_at = value.rfind('<').context("identity")?;
+    let email_end = value.rfind('>').context("identity")?;
+    if email_end < email_at {
+        bail!("identity");
+    }
+    Ok(Identity {
+        name: value[..email_at].trim().to_string(),
+        email: value[email_at + 1..email_end].to_string(),
+        date: value[email_end + 1..].trim().to_string(),
+    })
 }
 
 pub fn is_absent(sha: &str) -> bool {

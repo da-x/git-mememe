@@ -58,6 +58,10 @@ Either way, record creates one fix commit. Its tree is the result tree, its only
 
 One ref transaction then points `refs/merge-memory/<name>` at the fix commit and deletes `refs/merge-memory/pending/<name>`. Recording the same name again moves that ref to the new fix commit.
 
+## fixup
+
+Temporary. `git mememe fixup` rewrites stored mememes into the two-commit form. An unresolved commit that is missing merge parents gains `Ours` and `Theirs` from its message. A resolution with extra parents becomes a fix commit whose only parent is that unresolved commit. The tree, message, author, and committer stay as they were. A mememe that is already in the new form is left unchanged. `HEAD` and the index stay put.
+
 ## apply
 
 Requires a recorded resolution for this name and a merge in progress. A snapshot that was never recorded is `not recorded`.

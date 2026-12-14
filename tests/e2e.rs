@@ -98,6 +98,37 @@ impl Repo {
         }
     }
 
+    fn commit_tree(&self, tree: &str, parents: &[&str], message: &str) -> String {
+        let mut args = vec!["commit-tree".to_string(), tree.to_string()];
+        for parent in parents {
+            args.push("-p".to_string());
+            args.push((*parent).to_string());
+        }
+        args.push("-F".to_string());
+        args.push("-".to_string());
+        let mut child = Command::new("git")
+            .current_dir(self.path())
+            .args(&args)
+            .env("GIT_AUTHOR_NAME", "Old Author")
+            .env("GIT_AUTHOR_EMAIL", "old@example.com")
+            .env("GIT_AUTHOR_DATE", "1000000000 +0000")
+            .env("GIT_COMMITTER_NAME", "Old Committer")
+            .env("GIT_COMMITTER_EMAIL", "committer@example.com")
+            .env("GIT_COMMITTER_DATE", "1000000001 +0000")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            let mut stdin = child.stdin.take().unwrap();
+            std::io::Write::write_all(&mut stdin, message.as_bytes()).unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "commit-tree\n{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
     fn merge(&self, branch: &str, style: &str) -> bool {
         let setting = format!("merge.conflictStyle={style}");
         let out = self.git(&["-c", &setting, "merge", "--no-edit", branch]);
@@ -904,6 +935,83 @@ fn view_recorded_plus_a_new_pending_snapshot() {
     assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
     assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
     assert!(text.contains(&format!("\u{1b}[35m{}\u{1b}[0m", &pending[..12])));
+}
+
+#[test]
+fn fixup_gives_an_old_snapshot_its_merge_parents() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    let head = repo.head();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    let stages = repo.stages();
+    let tree = repo.must(&["rev-parse", "HEAD^{tree}"]);
+    let message =
+        format!("UNRESOLVED MERGE\n\nName: fix-5-4\nOurs: {head}\nTheirs: {merge_head}\n");
+    let old = repo.commit_tree(&tree, &[], &message);
+    repo.must(&["update-ref", "refs/merge-memory/pending/fix-5-4", &old]);
+    let out = repo.mememe(&["fixup"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("fixed pending fix-5-4"));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    assert_ne!(pending, old);
+    assert_eq!(repo.must(&["log", "-1", "--format=%P", &pending]), format!("{head} {merge_head}"));
+    assert_eq!(repo.must(&["rev-parse", &format!("{pending}^{{tree}}")]), tree);
+    assert_eq!(repo.must(&["log", "-1", "--format=%B", &pending]), message.trim());
+    assert_eq!(repo.must(&["log", "-1", "--format=%an", &pending]), "Old Author");
+    assert_eq!(repo.must(&["log", "-1", "--format=%cn", &pending]), "Old Committer");
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.stages(), stages);
+    let again = repo.mememe(&["fixup"]);
+    assert_ok(&again);
+    assert!(stdout(&again).is_empty());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+}
+
+#[test]
+fn fixup_turns_an_old_resolution_into_a_fix_commit() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    let head = repo.head();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    let tree = repo.must(&["rev-parse", "HEAD^{tree}"]);
+    let unresolved_message =
+        format!("UNRESOLVED MERGE\n\nName: fix-5-4\nOurs: {head}\nTheirs: {merge_head}\n");
+    let unresolved = repo.commit_tree(&tree, &[], &unresolved_message);
+    let previous = repo.commit_tree(&tree, &[], "RESOLUTION\n\nName: older\n");
+    let resolution_message = "RESOLUTION\n\nName: fix-5-4\n";
+    let old = repo.commit_tree(&tree, &[&unresolved, &head, &previous], resolution_message);
+    repo.must(&["update-ref", "refs/merge-memory/fix-5-4", &old]);
+    let out = repo.mememe(&["fixup"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("fixed fix-5-4"));
+    let link = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    assert_ne!(link, old);
+    let parent = repo.must(&["rev-parse", &format!("{link}^1")]);
+    assert_eq!(repo.must(&["log", "-1", "--format=%P", &link]), parent);
+    assert_eq!(repo.must(&["log", "-1", "--format=%P", &parent]), format!("{head} {merge_head}"));
+    assert_eq!(repo.must(&["rev-parse", &format!("{link}^{{tree}}")]), tree);
+    assert_eq!(repo.must(&["log", "-1", "--format=%B", &link]), "RESOLUTION\n\nName: fix-5-4");
+    assert_eq!(repo.must(&["log", "-1", "--format=%an", &link]), "Old Author");
+    let view = repo.mememe(&["view", "fix-5-4"]);
+    assert_ok(&view);
+    let again = repo.mememe(&["fixup"]);
+    assert_ok(&again);
+    assert!(stdout(&again).is_empty());
+    assert_eq!(repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), link);
+}
+
+#[test]
+fn fixup_leaves_a_current_recording_unchanged() {
+    let saved = saved("diff3");
+    let link = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let unresolved = saved.repo.must(&["rev-parse", &format!("{link}^1")]);
+    let out = saved.repo.mememe(&["fixup"]);
+    assert_ok(&out);
+    assert!(stdout(&out).is_empty());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), link);
+    assert_eq!(saved.repo.must(&["rev-parse", &format!("{link}^1")]), unresolved);
 }
 
 #[test]
