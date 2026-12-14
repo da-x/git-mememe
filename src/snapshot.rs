@@ -1,0 +1,54 @@
+use anyhow::{anyhow, bail, Result};
+use std::collections::BTreeSet;
+
+use crate::git::{write_tree, BlobFile, Git, StageEntry};
+use crate::memory;
+
+pub fn snapshot(name: &str) -> Result<()> {
+    memory::validate_name(name)?;
+    let git = Git::discover()?;
+    let theirs = git.try_rev("MERGE_HEAD")?.ok_or_else(|| anyhow!("no merge in progress"))?;
+    let stages = git.stages()?;
+    let unmerged: BTreeSet<String> = stages
+        .iter()
+        .filter(|entry| entry.stage != 0)
+        .map(|entry| entry.path.clone())
+        .collect();
+    if unmerged.is_empty() {
+        bail!("no unresolved merge");
+    }
+    let ours = git.rev_parse("HEAD")?;
+    let mut files = Vec::new();
+    for entry in &stages {
+        if entry.stage == 0 && !unmerged.contains(&entry.path) {
+            files.push(BlobFile {
+                path: entry.path.clone(),
+                mode: entry.mode.clone(),
+                sha: entry.sha.clone(),
+            });
+        }
+    }
+    for path in &unmerged {
+        let bytes = git.read_worktree(path)?.ok_or_else(|| anyhow!("missing {path}"))?;
+        let sha = git.hash_object(&bytes)?;
+        files.push(BlobFile { path: path.clone(), mode: stage_mode(&stages, path), sha });
+    }
+    let tree = write_tree(&git, &files)?;
+    let message = format!("UNRESOLVED MERGE\n\nName: {name}\nOurs: {ours}\nTheirs: {theirs}\n");
+    let mut parents = Vec::new();
+    if let Some(prev) = git.try_rev(&memory::recorded_ref(name))? {
+        parents.push(prev);
+    }
+    let commit = git.commit_tree(&tree, &parents, &message)?;
+    git.update_ref(&memory::pending_ref(name), &commit)
+}
+
+fn stage_mode(stages: &[StageEntry], path: &str) -> String {
+    for stage in [2, 3, 1] {
+        if let Some(entry) = stages.iter().find(|entry| entry.path == path && entry.stage == stage)
+        {
+            return entry.mode.clone();
+        }
+    }
+    "100644".to_string()
+}

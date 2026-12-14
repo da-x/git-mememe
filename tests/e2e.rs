@@ -1,0 +1,754 @@
+use std::path::Path;
+use std::process::{Command, Output};
+
+struct Repo {
+    dir: tempfile::TempDir,
+}
+
+struct Saved {
+    repo: Repo,
+    feature: String,
+}
+
+impl Repo {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repo { dir };
+        repo.must(&["init", "-b", "main"]);
+        repo.must(&["config", "user.email", "tester@example.com"]);
+        repo.must(&["config", "user.name", "Tester"]);
+        repo.must(&["config", "commit.gpgsign", "false"]);
+        repo.must(&["config", "core.autocrlf", "false"]);
+        repo
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn git(&self, args: &[&str]) -> Output {
+        Command::new("git")
+            .current_dir(self.path())
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+            .output()
+            .unwrap()
+    }
+
+    fn must(&self, args: &[&str]) -> String {
+        let out = self.git(args);
+        assert!(
+            out.status.success(),
+            "git {args:?}\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn must_bytes(&self, args: &[&str]) -> Vec<u8> {
+        let out = self.git(args);
+        assert!(out.status.success(), "git {args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+        out.stdout
+    }
+
+    fn write(&self, path: &str, body: &str) {
+        self.write_bytes(path, body.as_bytes());
+    }
+
+    fn write_bytes(&self, path: &str, body: &[u8]) {
+        let full = self.path().join(path);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(full, body).unwrap();
+    }
+
+    fn read(&self, path: &str) -> Vec<u8> {
+        std::fs::read(self.path().join(path)).unwrap()
+    }
+
+    fn commit_all(&self, msg: &str) {
+        self.must(&["add", "-A"]);
+        self.must(&["commit", "-m", msg]);
+    }
+
+    fn head(&self) -> String {
+        self.must(&["rev-parse", "HEAD"])
+    }
+
+    fn stages(&self) -> String {
+        String::from_utf8_lossy(&self.git(&["ls-files", "--stage"]).stdout).into_owned()
+    }
+
+    fn unmerged(&self, path: &str) -> bool {
+        let out = self.git(&["ls-files", "-u", "--", path]);
+        !out.stdout.is_empty()
+    }
+
+    fn ref_sha(&self, name: &str) -> Option<String> {
+        let out = self.git(&["rev-parse", "--verify", "--quiet", name]);
+        if out.status.success() {
+            Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        } else {
+            None
+        }
+    }
+
+    fn merge(&self, branch: &str, style: &str) -> bool {
+        let setting = format!("merge.conflictStyle={style}");
+        let out = self.git(&["-c", &setting, "merge", "--no-edit", branch]);
+        !out.status.success()
+    }
+
+    fn mememe(&self, args: &[&str]) -> Output {
+        self.mememe_at(args, &[])
+    }
+
+    fn mememe_at(&self, args: &[&str], date: &[(&str, &str)]) -> Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_git-mememe"));
+        cmd.current_dir(self.path())
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com");
+        for (key, value) in date {
+            cmd.env(key, value);
+        }
+        cmd.output().unwrap()
+    }
+}
+
+fn assert_ok(out: &Output) {
+    assert!(
+        out.status.success(),
+        "exit {:?}\nstdout:\n{}\nstderr:\n{}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn assert_fail(out: &Output) {
+    assert!(
+        !out.status.success(),
+        "expected failure\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn stdout(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn stderr(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+fn diverged(repo: &Repo) {
+    repo.write("foo.c", "line1\nkeep\nline3\n");
+    repo.write("bar.c", "bar\n");
+    repo.write("up.txt", "up-v1\n");
+    repo.commit_all("base");
+    repo.must(&["branch", "feature"]);
+    repo.write("foo.c", "line1\nMAIN\nline3\n");
+    repo.commit_all("main-side");
+    repo.must(&["checkout", "feature"]);
+    repo.write("foo.c", "line1\nFEATURE\nline3\n");
+    repo.commit_all("feature-side");
+}
+
+fn finish_merge(repo: &Repo) {
+    repo.must(&["add", "-u"]);
+    repo.must(&["commit", "--no-edit"]);
+}
+
+fn saved(style: &str) -> Saved {
+    let repo = Repo::new();
+    diverged(&repo);
+    let feature = repo.head();
+    assert!(repo.merge("main", style), "expected a conflict");
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    Saved { repo, feature }
+}
+
+fn replay(saved: &Saved, style: &str) {
+    saved.repo.must(&["reset", "--hard", &saved.feature]);
+    assert!(saved.repo.merge("main", style), "expected a conflict");
+}
+
+#[test]
+fn snapshot_outside_a_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_git-mememe"))
+        .current_dir(dir.path())
+        .args(["snapshot", "fix-5-4"])
+        .output()
+        .unwrap();
+    assert_fail(&out);
+    assert!(stderr(&out).contains("not a git repository"));
+}
+
+#[test]
+fn snapshot_clean_repo() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    assert_fail(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn snapshot_when_conflicts_are_already_staged() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.must(&["add", "foo.c"]);
+    assert_fail(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+}
+
+#[test]
+fn snapshot_diff3_keeps_index_and_markers() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let head = repo.head();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    let stages = repo.stages();
+    let disk = repo.read("foo.c");
+    assert!(disk.windows(7).any(|w| w == b"|||||||"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+    assert_eq!(repo.stages(), stages);
+    let blob = repo.must_bytes(&["cat-file", "blob", "refs/merge-memory/pending/fix-5-4:foo.c"]);
+    assert_eq!(blob, disk);
+}
+
+#[test]
+fn snapshot_merge_style_stores_on_disk_markers() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "merge"));
+    let disk = repo.read("foo.c");
+    assert!(!disk.windows(7).any(|w| w == b"|||||||"));
+    assert!(disk.windows(7).any(|w| w == b"<<<<<<<"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let blob = repo.must_bytes(&["cat-file", "blob", "refs/merge-memory/pending/fix-5-4:foo.c"]);
+    assert_eq!(blob, disk);
+}
+
+#[test]
+fn snapshot_two_files_in_a_subdirectory() {
+    let repo = Repo::new();
+    repo.write("sub/a.txt", "base-a\n");
+    repo.write("sub/b.txt", "base-b\n");
+    repo.commit_all("base");
+    repo.must(&["branch", "feature"]);
+    repo.write("sub/a.txt", "main-a\n");
+    repo.write("sub/b.txt", "main-b\n");
+    repo.commit_all("main-side");
+    repo.must(&["checkout", "feature"]);
+    repo.write("sub/a.txt", "feature-a\n");
+    repo.write("sub/b.txt", "feature-b\n");
+    repo.commit_all("feature-side");
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    for path in ["sub/a.txt", "sub/b.txt"] {
+        let spec = format!("refs/merge-memory/pending/fix-5-4:{path}");
+        assert_eq!(repo.must_bytes(&["cat-file", "blob", &spec]), repo.read(path));
+    }
+}
+
+#[test]
+fn snapshot_rejects_bad_names() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    for name in ["../x", "a/b", "has space", "pending", ".hidden"] {
+        assert_fail(&repo.mememe(&["snapshot", name]));
+    }
+    assert_fail(&repo.mememe(&["snapshot", ""]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+}
+
+#[test]
+fn second_snapshot_replaces_pending_and_leaves_recorded() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe_at(
+        &["snapshot", "fix-5-4"],
+        &[
+            ("GIT_AUTHOR_DATE", "2001-01-01T00:00:00"),
+            ("GIT_COMMITTER_DATE", "2001-01-01T00:00:00"),
+        ],
+    ));
+    let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    assert_ne!(pending, recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+}
+
+#[test]
+fn snapshot_of_another_name_does_not_replace_pending() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    assert_ok(&repo.mememe_at(
+        &["snapshot", "other"],
+        &[
+            ("GIT_AUTHOR_DATE", "2001-01-01T00:00:00"),
+            ("GIT_COMMITTER_DATE", "2001-01-01T00:00:00"),
+        ],
+    ));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/pending/other").is_some());
+}
+
+#[test]
+fn record_without_a_snapshot() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    assert_fail(&repo.mememe(&["record", "fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+fn pending_after_merge() -> Repo {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    repo
+}
+
+#[test]
+fn record_rejects_unstaged_edit() {
+    let repo = pending_after_merge();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    repo.write("bar.c", "dirty\n");
+    assert_fail(&repo.mememe(&["record", "fix-5-4"]));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_rejects_staged_edit() {
+    let repo = pending_after_merge();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    repo.write("bar.c", "staged\n");
+    repo.must(&["add", "bar.c"]);
+    assert_fail(&repo.mememe(&["record", "fix-5-4"]));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_rejects_untracked_file() {
+    let repo = pending_after_merge();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    repo.write("junk", "x\n");
+    assert_fail(&repo.mememe(&["record", "fix-5-4"]));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_clean_merge_points_at_head_tree() {
+    let repo = pending_after_merge();
+    let head = repo.head();
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    assert_eq!(repo.head(), head);
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert_eq!(
+        repo.must(&["rev-parse", "HEAD^{tree}"]),
+        repo.must(&["rev-parse", "refs/merge-memory/fix-5-4^{tree}"])
+    );
+}
+
+#[test]
+fn record_includes_a_fixup_commit() {
+    let repo = pending_after_merge();
+    repo.write("fixup.txt", "fix\n");
+    repo.commit_all("fixup");
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    let out = repo.mememe(&["view", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("fixup.txt"));
+    assert!(text.contains("extra"));
+}
+
+#[test]
+fn record_one_name_leaves_the_other_pending() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "a"]));
+    assert_ok(&repo.mememe(&["snapshot", "b"]));
+    let pending_b = repo.ref_sha("refs/merge-memory/pending/b").unwrap();
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "a"]));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/b").unwrap(), pending_b);
+    assert!(repo.ref_sha("refs/merge-memory/pending/a").is_none());
+}
+
+#[test]
+fn second_record_keeps_the_previous_pair() {
+    let saved = saved("diff3");
+    let link1 = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "fix-5-4"]));
+    saved.repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    saved.repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&saved.repo);
+    assert_ok(&saved.repo.mememe_at(
+        &["record", "fix-5-4"],
+        &[
+            ("GIT_AUTHOR_DATE", "2002-02-02T00:00:00"),
+            ("GIT_COMMITTER_DATE", "2002-02-02T00:00:00"),
+        ],
+    ));
+    let link2 = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    assert_ne!(link1, link2);
+    let unresolved = saved.repo.must(&["rev-parse", &format!("{link2}^1")]);
+    assert_eq!(saved.repo.must(&["rev-parse", &format!("{unresolved}^1")]), link1);
+    let out = saved.repo.mememe(&["view", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("1 older"));
+}
+
+#[test]
+fn apply_unknown_name_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    assert_fail(&repo.mememe(&["apply", "fix-5-4"]));
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+}
+
+#[test]
+fn apply_pending_only_leaves_stages() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let stages = repo.stages();
+    let out = repo.mememe(&["apply", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("not recorded"));
+    assert_eq!(repo.stages(), stages);
+}
+
+#[test]
+fn apply_without_a_merge() {
+    let saved = saved("diff3");
+    saved.repo.must(&["reset", "--hard", &saved.feature]);
+    assert_fail(&saved.repo.mememe(&["apply", "fix-5-4"]));
+}
+
+#[test]
+fn apply_replays_resolution_and_extra_edit() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    saved.repo.must(&["checkout", "main"]);
+    saved.repo.write("up.txt", "up-v2\n");
+    saved.repo.commit_all("upstream");
+    saved.repo.must(&["checkout", "feature"]);
+    saved.repo.must(&["reset", "--hard", &saved.feature]);
+    assert!(saved.repo.merge("main", "diff3"));
+    let out = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("foo.c applied"));
+    assert!(text.contains("bar.c applied"));
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert_eq!(saved.repo.read("up.txt"), b"up-v2\n");
+    assert!(!saved.repo.unmerged("foo.c"));
+    assert!(!saved.repo.unmerged("bar.c"));
+    assert!(!saved.repo.unmerged("up.txt"));
+    let staged = saved.repo.must(&["diff", "--cached", "--name-only"]);
+    assert!(staged.contains("foo.c"));
+    assert!(staged.contains("bar.c"));
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+}
+
+#[test]
+fn apply_diff3_memory_onto_merge_style() {
+    let saved = saved("diff3");
+    replay(&saved, "merge");
+    let out = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert!(!saved.repo.unmerged("bar.c"));
+    let foo = saved.repo.read("foo.c");
+    if out.status.success() {
+        assert_eq!(foo, b"line1\nRESOLVED\nline3\n");
+        assert!(!saved.repo.unmerged("foo.c"));
+    } else {
+        assert!(saved.repo.unmerged("foo.c"));
+        assert!(stdout(&out).contains("foo.c conflict"));
+        assert!(stdout(&out).contains("bar.c applied"));
+    }
+}
+
+#[test]
+fn apply_leaves_a_path_the_new_upstream_also_edited() {
+    let saved = saved("diff3");
+    saved.repo.must(&["checkout", "main"]);
+    saved.repo.write("bar.c", "bar-upstream\n");
+    saved.repo.commit_all("bar-moved");
+    saved.repo.must(&["checkout", "feature"]);
+    saved.repo.must(&["reset", "--hard", &saved.feature]);
+    saved.repo.write("bar.c", "bar-feature\n");
+    saved.repo.commit_all("bar-on-feature");
+    assert!(saved.repo.merge("main", "diff3"));
+    let out = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stdout(&out).contains("foo.c applied"));
+    assert!(stdout(&out).contains("bar.c conflict"));
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert!(!saved.repo.unmerged("foo.c"));
+    assert!(saved.repo.unmerged("bar.c"));
+}
+
+#[test]
+fn apply_keeps_lines_inserted_above_the_hunk() {
+    let saved = saved("diff3");
+    saved.repo.must(&["checkout", "main"]);
+    saved.repo.write("foo.c", "HEADER\nline1\nMAIN\nline3\n");
+    saved.repo.commit_all("header");
+    saved.repo.must(&["checkout", "feature"]);
+    saved.repo.must(&["reset", "--hard", &saved.feature]);
+    assert!(saved.repo.merge("main", "diff3"));
+    let out = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_ok(&out);
+    assert_eq!(saved.repo.read("foo.c"), b"HEADER\nline1\nRESOLVED\nline3\n");
+    assert!(!saved.repo.unmerged("foo.c"));
+}
+
+#[test]
+fn apply_creates_a_file_the_resolution_added() {
+    let repo = Repo::new();
+    diverged(&repo);
+    let feature = repo.head();
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("added.txt", "new\n");
+    repo.must(&["add", "added.txt"]);
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    repo.must(&["reset", "--hard", &feature]);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["apply", "fix-5-4"]));
+    assert_eq!(repo.read("added.txt"), b"new\n");
+    assert!(!repo.unmerged("added.txt"));
+    assert!(repo.must(&["ls-files", "added.txt"]).contains("added.txt"));
+}
+
+#[test]
+fn apply_deletes_a_file_the_resolution_removed() {
+    let repo = Repo::new();
+    repo.write("foo.c", "line1\nkeep\nline3\n");
+    repo.write("gone.txt", "bye\n");
+    repo.write("bar.c", "bar\n");
+    repo.commit_all("base");
+    repo.must(&["branch", "feature"]);
+    repo.write("foo.c", "line1\nMAIN\nline3\n");
+    repo.commit_all("main-side");
+    repo.must(&["checkout", "feature"]);
+    repo.write("foo.c", "line1\nFEATURE\nline3\n");
+    repo.commit_all("feature-side");
+    let feature = repo.head();
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.must(&["rm", "gone.txt"]);
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    repo.must(&["reset", "--hard", &feature]);
+    assert!(repo.merge("main", "diff3"));
+    assert!(repo.path().join("gone.txt").exists());
+    assert_ok(&repo.mememe(&["apply", "fix-5-4"]));
+    assert!(!repo.path().join("gone.txt").exists());
+    assert!(repo.must(&["ls-files", "gone.txt"]).is_empty());
+}
+
+#[test]
+fn apply_reports_binary_and_still_applies_text() {
+    let repo = Repo::new();
+    repo.write("note.txt", "keep\n");
+    repo.write_bytes("bin.dat", b"a\0ours-base");
+    repo.commit_all("base");
+    repo.must(&["branch", "feature"]);
+    repo.write("note.txt", "main-note\n");
+    repo.write_bytes("bin.dat", b"a\0main");
+    repo.commit_all("main-side");
+    repo.must(&["checkout", "feature"]);
+    repo.write("note.txt", "feature-note\n");
+    repo.write_bytes("bin.dat", b"a\0feature");
+    repo.commit_all("feature-side");
+    let feature = repo.head();
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("note.txt", "fixed note\n");
+    repo.write_bytes("bin.dat", b"a\0resolved");
+    repo.must(&["add", "note.txt", "bin.dat"]);
+    repo.must(&["commit", "--no-edit"]);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    repo.must(&["reset", "--hard", &feature]);
+    assert!(repo.merge("main", "diff3"));
+    let out = repo.mememe(&["apply", "fix-5-4"]);
+    assert_fail(&out);
+    let text = stdout(&out);
+    assert!(text.contains("note.txt applied"));
+    assert!(text.contains("bin.dat binary"));
+    assert_eq!(repo.read("note.txt"), b"fixed note\n");
+    assert!(!repo.unmerged("note.txt"));
+    assert!(repo.unmerged("bin.dat"));
+}
+
+#[test]
+fn view_with_nothing_saved() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    let out = repo.mememe(&["view"]);
+    assert_fail(&out);
+    assert_eq!(stdout(&out), "no mememes\n");
+}
+
+#[test]
+fn view_unknown_name() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    let out = repo.mememe(&["view", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("no such mememe: fix-5-4"));
+}
+
+#[test]
+fn view_pending_only() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let short = &pending[..12];
+    let out = repo.mememe(&["view", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
+    assert!(text.contains(&format!("\u{1b}[35m{short}\u{1b}[0m")));
+    assert!(!text.contains("final"));
+    assert!(!text.contains("recorded"));
+}
+
+#[test]
+fn view_recorded_colors_conflict_and_extra() {
+    let saved = saved("diff3");
+    let out = saved.repo.mememe(&["view", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[35m"));
+    assert!(text.contains("\u{1b}[38;5;246munresolved\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[38;5;246mresolution\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[38;5;246mfinal\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[31mfoo.c\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[32mbar.c\u{1b}[0m"));
+    assert!(text.contains("conflict"));
+    assert!(text.contains("extra"));
+}
+
+#[test]
+fn view_recorded_plus_a_new_pending_snapshot() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["view", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
+    assert!(text.contains(&format!("\u{1b}[35m{}\u{1b}[0m", &pending[..12])));
+}
+
+#[test]
+fn view_lists_names_in_columns() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["snapshot", "longer-name"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    let out = repo.mememe(&["view"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("\u{1b}[35m"));
+    assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[36;1mlonger-name\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
+    let lines: Vec<String> = text.lines().map(strip_ansi).collect();
+    let recorded_at = lines
+        .iter()
+        .find(|line| line.contains("fix-5-4"))
+        .unwrap()
+        .find("recorded")
+        .unwrap();
+    let pending_at = lines
+        .iter()
+        .find(|line| line.contains("longer-name"))
+        .unwrap()
+        .find("pending")
+        .unwrap();
+    assert_eq!(recorded_at, pending_at);
+}
+
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::new();
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == 0x1b && index + 1 < bytes.len() && bytes[index + 1] == b'[' {
+            index += 2;
+            while index < bytes.len() && !(0x40..0x7f).contains(&bytes[index]) {
+                index += 1;
+            }
+            index += 1;
+            continue;
+        }
+        out.push(bytes[index] as char);
+        index += 1;
+    }
+    out
+}
