@@ -82,6 +82,17 @@ impl Git {
         Ok(crate::memory::sanitize(text.trim_end_matches('\n')))
     }
 
+    pub fn committer_local(&self, sha: &str) -> Result<String> {
+        let text = self.text(&[
+            "log",
+            "-1",
+            "--date=format-local:%Y-%m-%d %H:%M:%S",
+            "--format=%cd",
+            sha,
+        ])?;
+        Ok(text.trim().to_string())
+    }
+
     pub fn short(&self, sha: &str) -> Result<String> {
         let full = self.rev_parse(sha)?;
         Ok(full.chars().take(12).collect())

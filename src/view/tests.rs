@@ -1,7 +1,11 @@
 use super::*;
 
 fn line(sha: &str, subject: &str) -> CommitLine {
-    CommitLine { sha: sha.to_string(), subject: subject.to_string() }
+    CommitLine {
+        sha: sha.to_string(),
+        created: "2026-12-14 14:05:45".to_string(),
+        subject: subject.to_string(),
+    }
 }
 
 fn model(recorded: bool, pending: bool) -> ViewModel {
@@ -49,6 +53,7 @@ fn recorded_view_is_colored() {
     assert!(text.contains("\u{1b}[35m123456abcdef\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246munresolved\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246mresolution\u{1b}[0m"));
+    assert!(text.contains("\u{1b}[38;5;246m2026-12-14 14:05:45\u{1b}[0m"));
     assert!(text.contains("\u{1b}[2mUNRESOLVED MERGE\u{1b}[0m"));
     assert!(text.contains("\u{1b}[31msrc/foo.c\u{1b}[0m"));
     assert!(text.contains("\u{1b}[32msrc/bar.c\u{1b}[0m"));
@@ -88,12 +93,14 @@ fn list_columns_line_up() {
         ListRow {
             name: "fix".to_string(),
             sha: "abcdef123456".to_string(),
+            created: "2026-12-14 14:05:45".to_string(),
             recorded: true,
             pending: false,
         },
         ListRow {
             name: "longer".to_string(),
             sha: "123456abcdef".to_string(),
+            created: "2026-12-14 15:06:07".to_string(),
             recorded: false,
             pending: true,
         },

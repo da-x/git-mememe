@@ -869,6 +869,38 @@ fn apply_reports_binary_and_still_applies_text() {
 }
 
 #[test]
+fn view_shows_committer_time_in_the_local_zone() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    assert_ok(&repo.mememe_at(
+        &["snapshot", "fix-5-4"],
+        &[
+            ("GIT_AUTHOR_DATE", "2001-01-01T03:04:05+00:00"),
+            ("GIT_COMMITTER_DATE", "2001-01-01T03:04:05+00:00"),
+        ],
+    ));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe_at(
+        &["record", "fix-5-4"],
+        &[
+            ("GIT_AUTHOR_DATE", "2002-02-02T05:06:07+00:00"),
+            ("GIT_COMMITTER_DATE", "2002-02-02T05:06:07+00:00"),
+        ],
+    ));
+    let detail = repo.mememe_at(&["view", "fix-5-4"], &[("TZ", "UTC")]);
+    assert_ok(&detail);
+    let text = stdout(&detail);
+    assert!(text.contains("2001-01-01 03:04:05"));
+    assert!(text.contains("2002-02-02 05:06:07"));
+    let list = repo.mememe_at(&["view"], &[("TZ", "UTC")]);
+    assert_ok(&list);
+    assert!(stdout(&list).contains("2002-02-02 05:06:07"));
+}
+
+#[test]
 fn view_with_nothing_saved() {
     let repo = Repo::new();
     repo.write("foo.c", "ok\n");

@@ -80,9 +80,9 @@ Each replayed path prints `<path> applied`, `<path> conflict`, or `<path> binary
 
 ## view
 
-`git mememe view` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot) and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.
+`git mememe view` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot), that commit's committer time in the local zone as `YYYY-MM-DD HH:MM:SS`, and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.
 
-`git mememe view <name>` shows that record: the unresolved commit and the fix commit, then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line.
+`git mememe view <name>` shows that record: the unresolved commit and the fix commit, each with its committer time in that same form, then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line.
 
 Colors are always on, including when stdout is a pipe.
 

@@ -21,6 +21,7 @@ struct Recorded {
 
 struct CommitLine {
     sha: String,
+    created: String,
     subject: String,
 }
 
@@ -42,6 +43,7 @@ enum Kind {
 struct ListRow {
     name: String,
     sha: String,
+    created: String,
     recorded: bool,
     pending: bool,
 }
@@ -110,7 +112,11 @@ fn kind_of(git: &Git, diff: &RawDiff) -> Result<Kind> {
 }
 
 fn commit_line(git: &Git, sha: &str) -> Result<CommitLine> {
-    Ok(CommitLine { sha: git.short(sha)?, subject: git.subject(sha)? })
+    Ok(CommitLine {
+        sha: git.short(sha)?,
+        created: git.committer_local(sha)?,
+        subject: git.subject(sha)?,
+    })
 }
 
 fn load_list(git: &Git) -> Result<Vec<ListRow>> {
@@ -122,13 +128,15 @@ fn load_list(git: &Git) -> Result<Vec<ListRow>> {
             }
             let row = rows.entry(name.to_string()).or_insert_with(|| ListRow {
                 name: name.to_string(),
-                sha: short12(&sha),
+                sha: String::new(),
+                created: String::new(),
                 recorded: false,
                 pending: false,
             });
             row.pending = true;
             if !row.recorded {
                 row.sha = short12(&sha);
+                row.created = git.committer_local(&sha)?;
             }
         } else if let Some(name) = refname.strip_prefix("refs/merge-memory/") {
             if name.is_empty() || name.contains('/') {
@@ -136,12 +144,14 @@ fn load_list(git: &Git) -> Result<Vec<ListRow>> {
             }
             let row = rows.entry(name.to_string()).or_insert_with(|| ListRow {
                 name: name.to_string(),
-                sha: short12(&sha),
+                sha: String::new(),
+                created: String::new(),
                 recorded: false,
                 pending: false,
             });
             row.recorded = true;
             row.sha = short12(&sha);
+            row.created = git.committer_local(&sha)?;
         }
     }
     Ok(rows.into_values().collect())
@@ -206,6 +216,8 @@ fn push_sha(out: &mut String, label: &str, width: usize, line: &CommitLine) {
     out.push_str("  ");
     out.push_str(&paint(Style::new().color(AnsiColors::Magenta), &line.sha));
     out.push_str("  ");
+    out.push_str(&paint(Style::new().fg::<DustyGray>(), &line.created));
+    out.push_str("  ");
     out.push_str(&paint(Style::new().dimmed(), &line.subject));
     out.push('\n');
 }
@@ -238,6 +250,8 @@ fn render_list(rows: &[ListRow]) -> String {
     let mut out = String::new();
     for row in rows {
         out.push_str(&paint(Style::new().color(AnsiColors::Magenta), &row.sha));
+        out.push_str("  ");
+        out.push_str(&paint(Style::new().fg::<DustyGray>(), &row.created));
         out.push_str("  ");
         out.push_str(&paint(Style::new().cyan().bold(), &row.name));
         out.push_str(&" ".repeat(width - row.name.chars().count()));
