@@ -17,13 +17,13 @@ pub fn fixup() -> Result<()> {
 
 fn label(refname: &str) -> Option<String> {
     if let Some(name) = refname.strip_prefix("refs/merge-memory/pending/") {
-        if name.is_empty() || name.contains('/') {
+        if name.is_empty() {
             return None;
         }
         return Some(format!("pending {name}"));
     }
     let name = refname.strip_prefix("refs/merge-memory/")?;
-    if name.is_empty() || name.contains('/') {
+    if name.is_empty() {
         return None;
     }
     Some(name.to_string())

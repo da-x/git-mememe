@@ -123,7 +123,7 @@ fn load_list(git: &Git) -> Result<Vec<ListRow>> {
     let mut rows = BTreeMap::new();
     for (sha, refname) in git.for_each_ref("refs/merge-memory")? {
         if let Some(name) = refname.strip_prefix("refs/merge-memory/pending/") {
-            if name.is_empty() || name.contains('/') {
+            if name.is_empty() {
                 continue;
             }
             let row = rows.entry(name.to_string()).or_insert_with(|| ListRow {
@@ -139,7 +139,7 @@ fn load_list(git: &Git) -> Result<Vec<ListRow>> {
                 row.created = git.committer_local(&sha)?;
             }
         } else if let Some(name) = refname.strip_prefix("refs/merge-memory/") {
-            if name.is_empty() || name.contains('/') {
+            if name.is_empty() {
                 continue;
             }
             let row = rows.entry(name.to_string()).or_insert_with(|| ListRow {

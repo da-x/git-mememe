@@ -315,7 +315,7 @@ fn snapshot_rejects_bad_names() {
     let repo = Repo::new();
     diverged(&repo);
     assert!(repo.merge("main", "diff3"));
-    for name in ["../x", "a/b", "has space", "pending", ".hidden"] {
+    for name in ["../x", "a/", "/a", "a//b", "has space", "pending", "pending/x", ".hidden"] {
         assert_fail(&repo.mememe(&["snapshot", name]));
     }
     assert_fail(&repo.mememe(&["snapshot", ""]));
@@ -1192,6 +1192,31 @@ fn delete_during_a_merge_leaves_the_conflict() {
     assert_eq!(repo.read("foo.c"), disk);
     assert_eq!(repo.stages(), stages);
     assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
+#[test]
+fn slash_name_round_trips() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").is_some());
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "team/fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").is_none());
+    let recorded = repo.ref_sha("refs/merge-memory/team/fix-5-4");
+    assert!(recorded.is_some());
+    let listed = repo.mememe(&["view"]);
+    assert_ok(&listed);
+    assert!(stdout(&listed).contains("team/fix-5-4"));
+    let detail = repo.mememe(&["view", "team/fix-5-4"]);
+    assert_ok(&detail);
+    assert!(stdout(&detail).contains("team/fix-5-4"));
+    assert_ok(&repo.mememe(&["delete", "team/fix-5-4"]));
+    assert!(repo.ref_sha("refs/merge-memory/team/fix-5-4").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").is_none());
 }
 
 fn strip_ansi(text: &str) -> String {

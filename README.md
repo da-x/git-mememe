@@ -92,7 +92,7 @@ Colors are always on, including when stdout is a pipe.
 
 ## Names
 
-A name is one ref component. It starts with a letter or digit and continues with letters, digits, `.`, `_`, `+`, or `-`. The name `pending` is reserved, because that component is the pending-ref prefix. The name is the only selector. There is no automatic match on the conflict text.
+A name is one or more ref components separated by `/`. Each component starts with a letter or digit and continues with letters, digits, `.`, `_`, `+`, or `-`. The name `pending` is reserved, and so is any name that starts with `pending/`, because that prefix holds pending snapshots. Git cannot store a name that is a prefix of another name. The name is the only selector. There is no automatic match on the conflict text.
 
 ## Refs
 

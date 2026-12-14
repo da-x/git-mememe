@@ -8,25 +8,31 @@ pub fn pending_ref(name: &str) -> String {
     format!("refs/merge-memory/pending/{name}")
 }
 
-/// A single ref path component: `[A-Za-z0-9][A-Za-z0-9._+-]*`, except `pending`.
+/// One or more ref components separated by `/`.
+/// Each component is `[A-Za-z0-9][A-Za-z0-9._+-]*`.
+/// `pending` and `pending/...` are reserved for the snapshot namespace.
 pub fn validate_name(name: &str) -> Result<()> {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
+    if name.is_empty() {
         bail!("invalid name");
-    };
-    if !first.is_ascii_alphanumeric() {
+    }
+    if name == "pending" || name.starts_with("pending/") {
         bail!("invalid name: {name}");
     }
-    if !name
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '+' | '-'))
-    {
+    if name.split('/').any(|component| !valid_component(component)) {
         bail!("invalid name: {name}");
-    }
-    if name == "pending" {
-        bail!("invalid name: pending");
     }
     Ok(())
+}
+
+fn valid_component(component: &str) -> bool {
+    let mut chars = component.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_alphanumeric()
+        && component
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '+' | '-'))
 }
 
 /// Tabs, newlines, and color sequences become a space so one field stays one line.
