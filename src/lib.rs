@@ -23,7 +23,12 @@ enum Cmd {
     /// Snapshot an unresolved merge under `name`.
     Snapshot { name: String },
     /// Record the finished merge for a snapshot.
-    Record { name: String },
+    Record {
+        name: String,
+        /// Record the staged index as the merge commit, leaving HEAD and the index in place.
+        #[arg(long)]
+        staged: bool,
+    },
     /// Replay a recorded resolution onto the current conflict.
     Apply { name: String },
     /// Show one resolution, or list them when no name is given.
@@ -34,7 +39,7 @@ pub fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Snapshot { name } => snapshot::snapshot(&name),
-        Cmd::Record { name } => record::record(&name),
+        Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Apply { name } => {
             if !apply::apply(&name)? {
                 std::process::exit(1);

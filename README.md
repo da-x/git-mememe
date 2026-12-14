@@ -20,6 +20,14 @@ Finish the merge. Extra fixes can be in the merge commit or in later commits. Wh
 git mememe record <name>
 ```
 
+Or leave the merge uncommitted. Stage the whole resolution first: no unmerged paths, and no unstaged or untracked files.
+
+```sh
+git mememe record --staged <name>
+```
+
+`--staged` creates the merge commit from the index. `HEAD`, the index, the worktree, and `MERGE_HEAD` stay as they were.
+
 On the next hop, once that merge is conflicted again:
 
 ```sh
@@ -40,9 +48,13 @@ That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the
 
 ## record
 
-Requires the pending snapshot for this name and a clean worktree. `HEAD` must be a commit. That commit is the result to replay, including fixup commits made after the merge.
+Requires the pending snapshot for this name. The result to replay is either `HEAD` or, with `--staged`, a merge commit created from the index.
 
-It creates a link commit whose tree is `HEAD^{tree}`. The first parent is the unresolved snapshot, the second parent is `HEAD`, and the subject is `RESOLUTION`. Because the unresolved snapshot is the first parent, `git show` on the link is the human delta from the conflicted tree to the finished tree.
+Without `--staged`, the worktree must be clean (an untracked file counts as dirty) and `HEAD` must be a commit. That commit is the result, including fixup commits made after the merge.
+
+With `--staged`, a merge must be in progress and the resolution must already be staged. The index must contain no unmerged paths. The worktree must match the index, and there must be no untracked files. Staged differences against `HEAD` are the merge result. `git write-tree` reads the index into a tree. `git commit-tree` writes a merge commit with that tree, parents `HEAD` and each `MERGE_HEAD`, and the `MERGE_MSG` text after comment lines are stripped. Neither command updates a ref or the index, so `HEAD`, the worktree, and the in-progress merge stay put. That new commit is the result.
+
+Either way, record creates a link commit whose tree is the result tree. The first parent is the unresolved snapshot, the second parent is the result, and the subject is `RESOLUTION`. Because the unresolved snapshot is the first parent, `git show` on the link is the human delta from the conflicted tree to the finished tree.
 
 One ref transaction then points `refs/merge-memory/<name>` at the link and deletes `refs/merge-memory/pending/<name>`. Recording the same name again appends: the new unresolved commit's first parent is the previous link, so older recordings stay reachable.
 

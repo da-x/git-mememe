@@ -98,6 +98,29 @@ impl Repo {
         }
     }
 
+    fn git_file(&self, name: &str) -> String {
+        let rel = self.must(&["rev-parse", "--git-path", name]);
+        std::fs::read_to_string(self.path().join(rel)).unwrap()
+    }
+
+    fn strip_comments(&self, message: &str) -> String {
+        let mut child = Command::new("git")
+            .current_dir(self.path())
+            .args(["stripspace", "--strip-comments"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        {
+            let mut stdin = child.stdin.take().unwrap();
+            std::io::Write::write_all(&mut stdin, message.as_bytes()).unwrap();
+        }
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "stripspace\n{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    }
+
     fn merge(&self, branch: &str, style: &str) -> bool {
         let setting = format!("merge.conflictStyle={style}");
         let out = self.git(&["-c", &setting, "merge", "--no-edit", branch]);
@@ -339,6 +362,17 @@ fn pending_after_merge() -> Repo {
     repo
 }
 
+fn staged_resolution() -> Repo {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    repo.must(&["add", "-u"]);
+    repo
+}
+
 #[test]
 fn record_rejects_unstaged_edit() {
     let repo = pending_after_merge();
@@ -409,6 +443,150 @@ fn record_one_name_leaves_the_other_pending() {
     assert_ok(&repo.mememe(&["record", "a"]));
     assert_eq!(repo.ref_sha("refs/merge-memory/pending/b").unwrap(), pending_b);
     assert!(repo.ref_sha("refs/merge-memory/pending/a").is_none());
+}
+
+#[test]
+fn record_staged_keeps_the_merge_in_progress() {
+    let repo = staged_resolution();
+    let head = repo.head();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let stages = repo.stages();
+    let foo = repo.read("foo.c");
+    let bar = repo.read("bar.c");
+    let tree = repo.must(&["write-tree"]);
+    let subject = repo.strip_comments(&repo.git_file("MERGE_MSG"));
+    assert_ok(&repo.mememe(&["record", "--staged", "fix-5-4"]));
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.read("foo.c"), foo);
+    assert_eq!(repo.read("bar.c"), bar);
+    assert_eq!(repo.must(&["write-tree"]), tree);
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    let link = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    assert_eq!(repo.must(&["log", "-1", "--format=%s", &link]), "RESOLUTION");
+    assert_eq!(repo.must(&["rev-parse", &format!("{link}^{{tree}}")]), tree);
+    assert_eq!(repo.must(&["rev-parse", &format!("{link}^1")]), pending);
+    let final_commit = repo.must(&["rev-parse", &format!("{link}^2")]);
+    assert_eq!(repo.must(&["rev-parse", &format!("{final_commit}^{{tree}}")]), tree);
+    assert_eq!(
+        repo.must(&["log", "-1", "--format=%P", &final_commit]),
+        format!("{head} {merge_head}")
+    );
+    assert_eq!(
+        repo.must(&["log", "-1", "--format=%s", &final_commit]),
+        subject.lines().next().unwrap()
+    );
+    assert!(repo
+        .must(&["log", "-1", "--format=%b", &final_commit])
+        .lines()
+        .all(|line| !line.starts_with('#')));
+}
+
+#[test]
+fn record_staged_apply_replays_the_index() {
+    let repo = staged_resolution();
+    assert_ok(&repo.mememe(&["record", "--staged", "fix-5-4"]));
+    repo.must(&["merge", "--abort"]);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    let out = repo.mememe(&["apply", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("foo.c applied"));
+    assert!(text.contains("bar.c applied"));
+    assert_eq!(repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert_eq!(repo.read("bar.c"), b"bar-fixed\n");
+}
+
+#[test]
+fn record_staged_rejects_unmerged_paths() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let head = repo.head();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    let stages = repo.stages();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = repo.mememe(&["record", "--staged", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("unmerged paths"));
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_staged_rejects_unstaged_edit() {
+    let repo = staged_resolution();
+    let head = repo.head();
+    let stages = repo.stages();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    repo.write("bar.c", "dirty\n");
+    let out = repo.mememe(&["record", "--staged", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("unstaged changes"));
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_staged_rejects_untracked_file() {
+    let repo = staged_resolution();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    repo.write("junk", "x\n");
+    let out = repo.mememe(&["record", "--staged", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("untracked files"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_staged_rejects_a_committed_merge() {
+    let repo = pending_after_merge();
+    let head = repo.head();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = repo.mememe(&["record", "--staged", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("no merge in progress"));
+    assert_eq!(repo.head(), head);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_staged_without_a_snapshot() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.must(&["add", "-u"]);
+    let head = repo.head();
+    let out = repo.mememe(&["record", "--staged", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("no snapshot"));
+    assert_eq!(repo.head(), head);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn record_rejects_resolved_but_uncommitted() {
+    let repo = staged_resolution();
+    let head = repo.head();
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = repo.mememe(&["record", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("worktree is not clean"));
+    assert_eq!(repo.head(), head);
+    assert!(repo.git(&["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).status.success());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
 }
 
 #[test]

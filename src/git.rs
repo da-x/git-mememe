@@ -121,6 +121,41 @@ impl Git {
         Ok(text.trim().to_string())
     }
 
+    pub fn write_tree(&self) -> Result<String> {
+        Ok(self.text(&["write-tree"])?.trim().to_string())
+    }
+
+    pub fn worktree_matches_index(&self) -> Result<bool> {
+        Ok(self.text(&["diff-files", "--name-only"])?.is_empty())
+    }
+
+    pub fn has_untracked(&self) -> Result<bool> {
+        let bytes = self.bytes(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+        Ok(!bytes.is_empty())
+    }
+
+    pub fn read_git_file(&self, name: &str) -> Result<Option<String>> {
+        let path = self.git_path(name)?;
+        if !path.is_file() {
+            return Ok(None);
+        }
+        Ok(Some(std::fs::read_to_string(&path).with_context(|| format!("read {name}"))?))
+    }
+
+    pub fn strip_comments(&self, message: &str) -> Result<String> {
+        self.stdin_text(&["stripspace", "--strip-comments"], message.as_bytes())
+    }
+
+    fn git_path(&self, name: &str) -> Result<PathBuf> {
+        let text = self.text(&["rev-parse", "--git-path", name])?;
+        let path = PathBuf::from(text.trim());
+        if path.is_absolute() {
+            Ok(path)
+        } else {
+            Ok(self.root.join(path))
+        }
+    }
+
     pub fn update_ref(&self, name: &str, sha: &str) -> Result<()> {
         self.run(&["update-ref", name, sha])
     }
