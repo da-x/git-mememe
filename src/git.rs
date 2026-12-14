@@ -192,6 +192,19 @@ impl Git {
             .collect())
     }
 
+    /// First line of `MERGE_MSG` while a merge is in progress.
+    pub fn merge_subject(&self) -> Result<Option<String>> {
+        let Some(text) = self.read_git_file("MERGE_MSG")? else {
+            return Ok(None);
+        };
+        Ok(text
+            .lines()
+            .next()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string))
+    }
+
     pub fn read_git_file(&self, name: &str) -> Result<Option<String>> {
         let path = self.git_path(name)?;
         if !path.is_file() {

@@ -5,9 +5,9 @@ use crate::git::{write_tree, BlobFile, Git, StageEntry};
 use crate::memory;
 
 pub fn snapshot(name: &str, force: bool) -> Result<()> {
-    memory::validate_name(name)?;
     let git = Git::discover()?;
-    let pending_name = memory::pending_ref(name);
+    let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
+    let pending_name = memory::pending_ref(&name);
     if !force && git.try_rev(&pending_name)?.is_some() {
         bail!("snapshot exists: {name}");
     }

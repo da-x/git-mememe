@@ -49,9 +49,9 @@ struct ListRow {
 }
 
 pub fn show(name: &str) -> Result<String> {
-    memory::validate_name(name)?;
     let git = Git::discover()?;
-    let model = load(&git, name)?;
+    let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
+    let model = load(&git, &name)?;
     Ok(render(&model))
 }
 

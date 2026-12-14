@@ -4,16 +4,16 @@ use crate::git::Git;
 use crate::memory;
 
 pub fn record(name: &str, staged: bool) -> Result<()> {
-    memory::validate_name(name)?;
     let git = Git::discover()?;
-    let pending_name = memory::pending_ref(name);
+    let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
+    let pending_name = memory::pending_ref(&name);
     let pending = git.try_rev(&pending_name)?.ok_or_else(|| anyhow!("no snapshot for {name}"))?;
     let tree = if staged { staged_tree(&git)? } else { finished_tree(&git)? };
     let message = format!("RESOLUTION\n\nName: {name}\n");
     let link = git.commit_tree(&tree, &[pending.clone()], &message)?;
     let script = format!(
         "start\nupdate {} {link}\ndelete {pending_name} {pending}\nprepare\ncommit\n",
-        memory::recorded_ref(name)
+        memory::recorded_ref(&name)
     );
     git.update_ref_tx(&script)
 }

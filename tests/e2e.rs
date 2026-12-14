@@ -89,6 +89,11 @@ impl Repo {
         !out.stdout.is_empty()
     }
 
+    fn write_merge_msg(&self, body: &str) {
+        let git_dir = self.must(&["rev-parse", "--absolute-git-dir"]);
+        std::fs::write(Path::new(&git_dir).join("MERGE_MSG"), body).unwrap();
+    }
+
     fn ref_sha(&self, name: &str) -> Option<String> {
         let out = self.git(&["rev-parse", "--verify", "--quiet", name]);
         if out.status.success() {
@@ -1192,6 +1197,44 @@ fn delete_during_a_merge_leaves_the_conflict() {
     assert_eq!(repo.read("foo.c"), disk);
     assert_eq!(repo.stages(), stages);
     assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
+#[test]
+fn target_placeholder_uses_the_merge_subject() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("Merge branch 'feature' into release-5.7\n\n# comment into ignored\n");
+    assert_ok(&repo.mememe(&["snapshot", "team/@TARGET@"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/release-5.7").is_some());
+    let listed = repo.mememe(&["view", "team/@TARGET@"]);
+    assert_ok(&listed);
+    assert!(stdout(&listed).contains("team/release-5.7"));
+    assert_ok(&repo.mememe(&["delete", "team/@TARGET@"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/release-5.7").is_none());
+}
+
+#[test]
+fn target_placeholder_outside_a_merge_leaves_no_ref() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    let out = repo.mememe(&["snapshot", "team/@TARGET@"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("no merge in progress"));
+    assert!(repo.must(&["for-each-ref", "refs/merge-memory"]).is_empty());
+}
+
+#[test]
+fn target_placeholder_rejects_a_subject_without_into() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("Merge branch 'feature'\n");
+    let out = repo.mememe(&["snapshot", "team/@TARGET@"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("merge subject has no target: Merge branch 'feature'"));
+    assert!(repo.must(&["for-each-ref", "refs/merge-memory"]).is_empty());
 }
 
 #[test]

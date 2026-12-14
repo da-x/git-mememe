@@ -4,10 +4,10 @@ use crate::git::Git;
 use crate::memory;
 
 pub fn delete(name: &str) -> Result<()> {
-    memory::validate_name(name)?;
     let git = Git::discover()?;
-    let recorded_name = memory::recorded_ref(name);
-    let pending_name = memory::pending_ref(name);
+    let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
+    let recorded_name = memory::recorded_ref(&name);
+    let pending_name = memory::pending_ref(&name);
     let recorded = git.try_rev(&recorded_name)?;
     let pending = git.try_rev(&pending_name)?;
     if recorded.is_none() && pending.is_none() {

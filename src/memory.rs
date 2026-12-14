@@ -1,5 +1,7 @@
 use anyhow::{bail, Result};
 
+const TARGET: &str = "@TARGET@";
+
 pub fn recorded_ref(name: &str) -> String {
     format!("refs/merge-memory/{name}")
 }
@@ -22,6 +24,35 @@ pub fn validate_name(name: &str) -> Result<()> {
         bail!("invalid name: {name}");
     }
     Ok(())
+}
+
+/// Replace `@TARGET@` from the pending merge subject, then validate the name.
+/// `subject` is the first line of `MERGE_MSG`, when that file exists.
+pub fn resolve_name(name: &str, subject: Option<&str>) -> Result<String> {
+    let resolved = if name.contains(TARGET) {
+        let Some(subject) = subject else {
+            bail!("no merge in progress");
+        };
+        name.replace(TARGET, &merge_target(subject)?)
+    } else {
+        name.to_string()
+    };
+    validate_name(&resolved)?;
+    Ok(resolved)
+}
+
+/// `<target>` from `^Merge .* into (?<target>.*)$`, using the last ` into `.
+fn merge_target(subject: &str) -> Result<String> {
+    let Some(rest) = subject.strip_prefix("Merge ") else {
+        bail!("merge subject has no target: {subject}");
+    };
+    let Some((_, target)) = rest.rsplit_once(" into ") else {
+        bail!("merge subject has no target: {subject}");
+    };
+    if target.is_empty() {
+        bail!("merge subject has no target: {subject}");
+    }
+    Ok(target.to_string())
 }
 
 fn valid_component(component: &str) -> bool {

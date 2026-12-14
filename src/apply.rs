@@ -5,12 +5,12 @@ use crate::git::{is_absent, Git, RawDiff};
 use crate::memory;
 
 pub fn apply(name: &str) -> Result<bool> {
-    memory::validate_name(name)?;
     let git = Git::discover()?;
-    let recorded = match git.try_rev(&memory::recorded_ref(name))? {
+    let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
+    let recorded = match git.try_rev(&memory::recorded_ref(&name))? {
         Some(sha) => sha,
         None => {
-            if git.try_rev(&memory::pending_ref(name))?.is_some() {
+            if git.try_rev(&memory::pending_ref(&name))?.is_some() {
                 bail!("not recorded: {name}");
             }
             bail!("no such mememe: {name}");
