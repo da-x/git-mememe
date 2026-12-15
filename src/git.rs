@@ -1,5 +1,4 @@
 use anyhow::{bail, Context, Result};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -13,13 +12,6 @@ pub struct StageEntry {
     pub sha: String,
     pub stage: u8,
     pub path: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct BlobFile {
-    pub path: String,
-    pub mode: String,
-    pub sha: String,
 }
 
 #[derive(Clone, Debug)]
@@ -491,51 +483,6 @@ fn parse_numstat_z(bytes: &[u8]) -> Result<Vec<NumStat>> {
         });
     }
     Ok(stats)
-}
-
-#[derive(Default)]
-struct Dir {
-    files: BTreeMap<String, (String, String)>,
-    dirs: BTreeMap<String, Dir>,
-}
-
-pub fn write_tree(git: &Git, files: &[BlobFile]) -> Result<String> {
-    let mut root = Dir::default();
-    for file in files {
-        insert(&mut root, &file.path, &file.mode, &file.sha);
-    }
-    write_dir(git, &root)
-}
-
-fn insert(node: &mut Dir, path: &str, mode: &str, sha: &str) {
-    match path.split_once('/') {
-        Some((head, tail)) => {
-            let child = node.dirs.entry(head.to_string()).or_default();
-            insert(child, tail, mode, sha);
-        }
-        None => {
-            node.files.insert(path.to_string(), (mode.to_string(), sha.to_string()));
-        }
-    }
-}
-
-fn write_dir(git: &Git, dir: &Dir) -> Result<String> {
-    let mut lines = Vec::new();
-    for (name, (mode, sha)) in &dir.files {
-        lines.push((name.clone(), format!("{mode} blob {sha}\t{name}")));
-    }
-    for (name, child) in &dir.dirs {
-        let sha = write_dir(git, child)?;
-        lines.push((name.clone(), format!("040000 tree {sha}\t{name}")));
-    }
-    lines.sort_by(|left, right| left.0.cmp(&right.0));
-    let mut input = String::new();
-    for (_, line) in lines {
-        input.push_str(&line);
-        input.push('\n');
-    }
-    let text = git.stdin_text(&["mktree"], input.as_bytes())?;
-    Ok(text.trim().to_string())
 }
 
 fn split_once(bytes: &[u8], sep: u8) -> Option<(&[u8], &[u8])> {

@@ -1,7 +1,7 @@
-use anyhow::{anyhow, bail, Result};
-use std::collections::BTreeSet;
+use anyhow::{anyhow, bail, Context, Result};
+use std::path::Path;
 
-use crate::git::{write_tree, BlobFile, Git, StageEntry};
+use crate::git::Git;
 use crate::memory;
 
 pub fn snapshot(name: &str, force: bool) -> Result<()> {
@@ -15,35 +15,8 @@ pub fn snapshot(name: &str, force: bool) -> Result<()> {
     let Some(theirs) = merge_heads.first().cloned() else {
         bail!("no merge in progress");
     };
-    let stages = git.stages()?;
-    let unmerged: BTreeSet<String> = stages
-        .iter()
-        .filter(|entry| entry.stage != 0)
-        .map(|entry| entry.path.clone())
-        .collect();
-    if unmerged.is_empty() {
-        bail!("no unresolved merge");
-    }
+    let tree = snapshot_tree(&git)?;
     let ours = git.rev_parse("HEAD")?;
-    let mut files = Vec::new();
-    for entry in &stages {
-        if entry.stage == 0 && !unmerged.contains(&entry.path) {
-            files.push(BlobFile {
-                path: entry.path.clone(),
-                mode: entry.mode.clone(),
-                sha: entry.sha.clone(),
-            });
-        }
-    }
-    for path in &unmerged {
-        if deleted_by_us(&stages, path) {
-            continue;
-        }
-        let bytes = git.read_worktree(path)?.ok_or_else(|| anyhow!("missing {path}"))?;
-        let sha = git.hash_object(&bytes)?;
-        files.push(BlobFile { path: path.clone(), mode: stage_mode(&stages, path), sha });
-    }
-    let tree = write_tree(&git, &files)?;
     let message = format!("UNRESOLVED MERGE\n\nName: {name}\nOurs: {ours}\nTheirs: {theirs}\n");
     let mut parents = vec![ours];
     parents.extend(merge_heads);
@@ -51,31 +24,74 @@ pub fn snapshot(name: &str, force: bool) -> Result<()> {
     git.update_ref(&pending_name, &commit)
 }
 
-/// Stage 1 and stage 3, with no stage 2. Git calls this "deleted by us".
-fn deleted_by_us(stages: &[StageEntry], path: &str) -> bool {
-    let mut base = false;
-    let mut ours = false;
-    let mut theirs = false;
-    for entry in stages {
-        if entry.path != path {
+/// The merge index, with each conflict replaced by the worktree bytes.
+/// Deleted-by-us paths are dropped. The on-disk index is not written.
+fn snapshot_tree(git: &Git) -> Result<String> {
+    let repo = git2::Repository::open(git.root())?;
+    let mut index = repo.index()?;
+    if !index.has_conflicts() {
+        bail!("no unresolved merge");
+    }
+    let conflicts = conflict_paths(&index)?;
+    for conflict in conflicts {
+        let path = Path::new(&conflict.path);
+        if conflict.deleted_by_us {
+            index.remove_path(path)?;
             continue;
         }
-        match entry.stage {
-            1 => base = true,
-            2 => ours = true,
-            3 => theirs = true,
-            _ => {}
-        }
+        let bytes = git
+            .read_worktree(&conflict.path)?
+            .ok_or_else(|| anyhow!("missing {}", conflict.path))?;
+        index.remove_path(path)?;
+        index.add_frombuffer(&stage_entry(&conflict.path, conflict.mode), &bytes)?;
     }
-    base && theirs && !ours
+    Ok(index.write_tree()?.to_string())
 }
 
-fn stage_mode(stages: &[StageEntry], path: &str) -> String {
-    for stage in [2, 3, 1] {
-        if let Some(entry) = stages.iter().find(|entry| entry.path == path && entry.stage == stage)
-        {
-            return entry.mode.clone();
-        }
+struct ConflictPath {
+    path: String,
+    mode: u32,
+    deleted_by_us: bool,
+}
+
+fn conflict_paths(index: &git2::Index) -> Result<Vec<ConflictPath>> {
+    let mut conflicts = Vec::new();
+    for conflict in index.conflicts()? {
+        let conflict = conflict?;
+        let source = conflict
+            .our
+            .as_ref()
+            .or(conflict.their.as_ref())
+            .or(conflict.ancestor.as_ref())
+            .context("empty conflict")?;
+        let path = String::from_utf8(source.path.clone()).context("conflict path")?;
+        let deleted_by_us =
+            conflict.ancestor.is_some() && conflict.our.is_none() && conflict.their.is_some();
+        let mode = conflict
+            .our
+            .as_ref()
+            .or(conflict.their.as_ref())
+            .or(conflict.ancestor.as_ref())
+            .map(|entry| entry.mode)
+            .unwrap_or(0o100644);
+        conflicts.push(ConflictPath { path, mode, deleted_by_us });
     }
-    "100644".to_string()
+    Ok(conflicts)
+}
+
+fn stage_entry(path: &str, mode: u32) -> git2::IndexEntry {
+    git2::IndexEntry {
+        ctime: git2::IndexTime::new(0, 0),
+        mtime: git2::IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        mode,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id: git2::Oid::ZERO_SHA1,
+        flags: 0,
+        flags_extended: 0,
+        path: path.as_bytes().to_vec(),
+    }
 }

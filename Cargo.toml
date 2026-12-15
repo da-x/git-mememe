@@ -9,6 +9,7 @@ description = "Remember a conflicted merge, including edits outside the conflict
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+git2 = { version = "0.21", features = ["vendored-libgit2"] }
 owo-colors = "4"
 
 [dev-dependencies]
