@@ -4,7 +4,6 @@ pub mod apply;
 pub mod conflict;
 pub mod copy;
 pub mod delete;
-pub mod fixup;
 pub mod git;
 pub mod list;
 pub mod memory;
@@ -58,8 +57,6 @@ enum Cmd {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Rewrite stored mememes into the two-commit form. Temporary.
-    Fixup,
 }
 
 pub fn run() -> Result<()> {
@@ -96,6 +93,5 @@ pub fn run() -> Result<()> {
             }
         }
         Cmd::Show { args } => show::show(&args),
-        Cmd::Fixup => fixup::fixup(),
     }
 }

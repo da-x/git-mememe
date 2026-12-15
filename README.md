@@ -74,10 +74,6 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe show <name>` prints `git diff` between the unresolved snapshot and the fix. The patch is the conflict markers becoming the resolution, the edits outside those hunks, and files the resolution added or removed. Any other arguments are passed through to `git diff`, so `git mememe show --stat <name>` and `git mememe show <name> --stat` both print the stat. The name is the first argument that does not start with `-`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
 
-## fixup
-
-Temporary. `git mememe fixup` rewrites stored mememes into the two-commit form. An unresolved commit that is missing merge parents gains `Ours` and `Theirs` from its message. A resolution with extra parents becomes a fix commit whose only parent is that unresolved commit. The tree, message, author, and committer stay as they were. A mememe that is already in the new form is left unchanged. `HEAD` and the index stay put.
-
 ## apply
 
 Requires a recorded resolution for this name and a merge in progress. A snapshot that was never recorded is `not recorded`.
