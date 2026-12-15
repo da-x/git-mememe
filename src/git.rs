@@ -119,6 +119,39 @@ impl Git {
         Ok(text.trim().to_string())
     }
 
+    pub fn commit_message(&self, sha: &str) -> Result<String> {
+        self.text(&["log", "-1", "--format=%B", sha])
+    }
+
+    /// A copy of `tree` with `(mode, sha, path)` blobs replaced. The real index is not used.
+    pub fn tree_replacing_blobs(
+        &self,
+        tree: &str,
+        blobs: &[(String, String, String)],
+    ) -> Result<String> {
+        let path = std::env::temp_dir().join(format!(
+            "git-mememe-index-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let index = path.to_str().context("index path")?.to_string();
+        let result = (|| {
+            self.raw_index(&index, &["read-tree", tree], None)?;
+            for (mode, sha, file) in blobs {
+                self.raw_index(&index, &["update-index", "--cacheinfo", mode, sha, file], None)?;
+            }
+            let output = self.raw_index(&index, &["write-tree"], None)?;
+            let bytes = finish(&["write-tree"], output)?;
+            Ok(String::from_utf8_lossy(&bytes).trim().to_string())
+        })();
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(format!("{index}.lock"));
+        result
+    }
+
     pub fn commit_tree(&self, tree: &str, parents: &[String], message: &str) -> Result<String> {
         let mut args = vec!["commit-tree".to_string(), tree.to_string()];
         for parent in parents {
@@ -343,6 +376,22 @@ impl Git {
     fn stdin_text(&self, args: &[&str], stdin: &[u8]) -> Result<String> {
         let output = self.raw(args, Some(stdin))?;
         finish(args, output).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    fn raw_index(&self, index: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<Output> {
+        let mut cmd = Command::new("git");
+        cmd.current_dir(&self.root)
+            .env("GIT_INDEX_FILE", index)
+            .args(args)
+            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().context("git")?;
+        if let Some(bytes) = stdin {
+            use std::io::Write;
+            child.stdin.as_mut().context("stdin")?.write_all(bytes).context("git stdin")?;
+        }
+        child.wait_with_output().context("git")
     }
 
     fn raw(&self, args: &[&str], stdin: Option<&[u8]>) -> Result<Output> {

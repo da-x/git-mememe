@@ -84,7 +84,7 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 ## diff
 
-`git mememe diff <from> <to>` prints `git range-diff` between the two resolutions. Each side is the patch from that mememe's unresolved snapshot to its fix, so this is a diff of those diffs. A change both resolutions make in the same way drops out. A result that differs, or a snapshot that differed before the same result, shows up. The direction is from `<from>` to `<to>`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
+`git mememe diff <from> <to>` prints `git range-diff` between the two resolutions. Each side is the patch from that mememe's unresolved snapshot to its fix, so this is a diff of those diffs. Before the comparison, a whole line in an unresolved snapshot that is `|||||||` followed by a hex object id is treated as `|||||||`. The recorded commits are not changed. A change both resolutions make in the same way drops out. A result that differs, or a snapshot that differed before the same result, shows up. The direction is from `<from>` to `<to>`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required. No ref is updated, and the index and worktree stay as they are.
 
 ## apply
 

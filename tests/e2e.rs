@@ -1694,6 +1694,62 @@ fn diff_shows_the_patch_difference_when_the_results_match() {
 }
 
 #[test]
+fn diff_ignores_a_base_marker_hash() {
+    let saved = saved("diff3");
+    let from = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let snapshot = saved.repo.must(&["rev-parse", &format!("{from}^1")]);
+    let blob = saved.repo.must(&["rev-parse", &format!("{snapshot}:foo.c")]);
+    let original = String::from_utf8(saved.repo.must_bytes(&["cat-file", "blob", &blob])).unwrap();
+    let original_hash = original
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("||||||| ")
+                .filter(|id| !id.is_empty() && id.chars().all(|ch| ch.is_ascii_hexdigit()))
+        })
+        .expect("diff3 base marker")
+        .to_string();
+    replay(&saved, "diff3");
+    saved.repo.write(
+        "foo.c",
+        &with_marker_hash(&String::from_utf8(saved.repo.read("foo.c")).unwrap(), "aaaaaaaaaaaa"),
+    );
+    assert_ok(&saved.repo.mememe(&["snapshot", "other"]));
+    saved.repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    saved.repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&saved.repo);
+    assert_ok(&saved.repo.mememe(&["record", "other"]));
+    let refs = saved.repo.must(&["for-each-ref", "refs/merge-memory"]);
+    let out = saved.repo.mememe(&["diff", "fix-5-4", "other"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(!text.contains(&original_hash), "{text}");
+    assert!(!text.contains("aaaaaaaaaaaa"), "{text}");
+    assert!(text.contains("Name:"), "{text}");
+    assert_eq!(saved.repo.must(&["for-each-ref", "refs/merge-memory"]), refs);
+}
+
+#[test]
+fn diff_keeps_a_real_edit_when_the_base_marker_hash_differs() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    saved.repo.write(
+        "foo.c",
+        &with_marker_hash(&String::from_utf8(saved.repo.read("foo.c")).unwrap(), "bbbbbbbbbbbb"),
+    );
+    assert_ok(&saved.repo.mememe(&["snapshot", "other"]));
+    saved.repo.write("foo.c", "line1\nOTHER\nline3\n");
+    saved.repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&saved.repo);
+    assert_ok(&saved.repo.mememe(&["record", "other"]));
+    let out = saved.repo.mememe(&["diff", "fix-5-4", "other"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("OTHER"), "{text}");
+    assert!(text.contains("RESOLVED"), "{text}");
+    assert!(!text.contains("bbbbbbbbbbbb"), "{text}");
+}
+
+#[test]
 fn diff_of_one_mememe_with_itself_is_equal() {
     let saved = saved("diff3");
     let out = saved.repo.mememe(&["diff", "fix-5-4", "fix-5-4"]);
@@ -1821,6 +1877,21 @@ fn command_names(help: &str) -> Vec<String> {
         names.push(name.to_string());
     }
     names
+}
+
+fn with_marker_hash(text: &str, hash: &str) -> String {
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        if body.starts_with("||||||| ") {
+            out.push_str("||||||| ");
+            out.push_str(hash);
+            out.push_str(&line[body.len()..]);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 fn strip_ansi(text: &str) -> String {
