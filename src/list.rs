@@ -48,20 +48,20 @@ struct ListRow {
     pending: bool,
 }
 
-pub fn show(name: &str) -> Result<String> {
+pub fn show(name: &str, color: bool) -> Result<String> {
     let git = Git::discover()?;
     let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
     let model = load(&git, &name)?;
-    Ok(render(&model))
+    Ok(render(&model, color))
 }
 
-pub fn list() -> Result<String> {
+pub fn list(color: bool) -> Result<String> {
     let git = Git::discover()?;
     let rows = load_list(&git)?;
     if rows.is_empty() {
         return Ok(String::new());
     }
-    Ok(render_list(&rows))
+    Ok(render_list(&rows, color))
 }
 
 fn load(git: &Git, name: &str) -> Result<ViewModel> {
@@ -161,16 +161,16 @@ fn short12(sha: &str) -> String {
     sha.chars().take(12).collect()
 }
 
-fn render(model: &ViewModel) -> String {
+fn render(model: &ViewModel, color: bool) -> String {
     let mut out = String::new();
-    out.push_str(&paint(Style::new().cyan().bold(), &model.name));
+    out.push_str(&paint(color, Style::new().cyan().bold(), &model.name));
     if model.recorded.is_some() {
         out.push_str("  ");
-        out.push_str(&paint(Style::new().green().bold(), "recorded"));
+        out.push_str(&paint(color, Style::new().green().bold(), "recorded"));
     }
     if model.pending.is_some() {
         out.push_str("  ");
-        out.push_str(&paint(Style::new().yellow().bold(), "pending"));
+        out.push_str(&paint(color, Style::new().yellow().bold(), "pending"));
     }
     out.push('\n');
 
@@ -187,42 +187,42 @@ fn render(model: &ViewModel) -> String {
 
     out.push('\n');
     if let Some(recorded) = &model.recorded {
-        push_sha(&mut out, "unresolved", label_width, &recorded.unresolved);
-        push_sha(&mut out, "resolution", label_width, &recorded.resolution);
+        push_sha(&mut out, color, "unresolved", label_width, &recorded.unresolved);
+        push_sha(&mut out, color, "resolution", label_width, &recorded.resolution);
         if !recorded.paths.is_empty() {
             out.push('\n');
             let path_width =
                 recorded.paths.iter().map(|path| path.path.chars().count()).max().unwrap_or(0);
             for path in &recorded.paths {
-                push_path(&mut out, path, path_width);
+                push_path(&mut out, color, path, path_width);
             }
         }
     } else if let Some(pending) = &model.pending {
-        push_sha(&mut out, "unresolved", label_width, pending);
+        push_sha(&mut out, color, "unresolved", label_width, pending);
     }
 
     if model.recorded.is_some() {
         if let Some(pending) = &model.pending {
             out.push('\n');
-            push_sha(&mut out, "pending", label_width, pending);
+            push_sha(&mut out, color, "pending", label_width, pending);
         }
     }
     out
 }
 
-fn push_sha(out: &mut String, label: &str, width: usize, line: &CommitLine) {
-    out.push_str(&paint(Style::new().fg::<DustyGray>(), label));
+fn push_sha(out: &mut String, color: bool, label: &str, width: usize, line: &CommitLine) {
+    out.push_str(&paint(color, Style::new().fg::<DustyGray>(), label));
     out.push_str(&" ".repeat(width - label.len()));
     out.push_str("  ");
-    out.push_str(&paint(Style::new().color(AnsiColors::Magenta), &line.sha));
+    out.push_str(&paint(color, Style::new().color(AnsiColors::Magenta), &line.sha));
     out.push_str("  ");
-    out.push_str(&paint(Style::new().fg::<DustyGray>(), &line.created));
+    out.push_str(&paint(color, Style::new().fg::<DustyGray>(), &line.created));
     out.push_str("  ");
-    out.push_str(&paint(Style::new().dimmed(), &line.subject));
+    out.push_str(&paint(color, Style::new().dimmed(), &line.subject));
     out.push('\n');
 }
 
-fn push_path(out: &mut String, path: &PathChange, width: usize) {
+fn push_path(out: &mut String, color: bool, path: &PathChange, width: usize) {
     let style = match path.kind {
         Kind::Conflict | Kind::Delete => Style::new().red(),
         Kind::Extra | Kind::Add => Style::new().green(),
@@ -234,44 +234,48 @@ fn push_path(out: &mut String, path: &PathChange, width: usize) {
         Kind::Delete => "delete",
     };
     out.push(' ');
-    out.push_str(&paint(style, &path.path));
+    out.push_str(&paint(color, style, &path.path));
     out.push_str(&" ".repeat(width - path.path.chars().count()));
     out.push_str("  ");
-    out.push_str(&paint(Style::new().green(), &format!("+{}", path.plus)));
+    out.push_str(&paint(color, Style::new().green(), &format!("+{}", path.plus)));
     out.push(' ');
-    out.push_str(&paint(Style::new().red(), &format!("-{}", path.minus)));
+    out.push_str(&paint(color, Style::new().red(), &format!("-{}", path.minus)));
     out.push_str("  ");
     out.push_str(word);
     out.push('\n');
 }
 
-fn render_list(rows: &[ListRow]) -> String {
+fn render_list(rows: &[ListRow], color: bool) -> String {
     let width = rows.iter().map(|row| row.name.chars().count()).max().unwrap_or(0);
     let mut out = String::new();
     for row in rows {
-        out.push_str(&paint(Style::new().color(AnsiColors::Magenta), &row.sha));
+        out.push_str(&paint(color, Style::new().color(AnsiColors::Magenta), &row.sha));
         out.push_str("  ");
-        out.push_str(&paint(Style::new().fg::<DustyGray>(), &row.created));
+        out.push_str(&paint(color, Style::new().fg::<DustyGray>(), &row.created));
         out.push_str("  ");
-        out.push_str(&paint(Style::new().cyan().bold(), &row.name));
+        out.push_str(&paint(color, Style::new().cyan().bold(), &row.name));
         out.push_str(&" ".repeat(width - row.name.chars().count()));
         out.push_str("  ");
         if row.recorded {
-            out.push_str(&paint(Style::new().green().bold(), "recorded"));
+            out.push_str(&paint(color, Style::new().green().bold(), "recorded"));
         }
         if row.recorded && row.pending {
             out.push(' ');
         }
         if row.pending {
-            out.push_str(&paint(Style::new().yellow().bold(), "pending"));
+            out.push_str(&paint(color, Style::new().yellow().bold(), "pending"));
         }
         out.push('\n');
     }
     out
 }
 
-fn paint(style: Style, text: &str) -> String {
-    style.style(text).to_string()
+fn paint(color: bool, style: Style, text: &str) -> String {
+    if color {
+        style.style(text).to_string()
+    } else {
+        text.to_string()
+    }
 }
 
 #[cfg(test)]

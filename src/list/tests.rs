@@ -30,22 +30,29 @@ fn model(recorded: bool, pending: bool) -> ViewModel {
 
 #[test]
 fn style_bytes() {
-    assert_eq!(paint(Style::new().cyan().bold(), "fix"), "\u{1b}[36;1mfix\u{1b}[0m");
-    assert_eq!(paint(Style::new().green().bold(), "recorded"), "\u{1b}[32;1mrecorded\u{1b}[0m");
-    assert_eq!(paint(Style::new().yellow().bold(), "pending"), "\u{1b}[33;1mpending\u{1b}[0m");
+    assert_eq!(paint(true, Style::new().cyan().bold(), "fix"), "\u{1b}[36;1mfix\u{1b}[0m");
     assert_eq!(
-        paint(Style::new().color(AnsiColors::Magenta), "abcdef123456"),
+        paint(true, Style::new().green().bold(), "recorded"),
+        "\u{1b}[32;1mrecorded\u{1b}[0m"
+    );
+    assert_eq!(
+        paint(true, Style::new().yellow().bold(), "pending"),
+        "\u{1b}[33;1mpending\u{1b}[0m"
+    );
+    assert_eq!(
+        paint(true, Style::new().color(AnsiColors::Magenta), "abcdef123456"),
         "\u{1b}[35mabcdef123456\u{1b}[0m"
     );
     assert_eq!(
-        paint(Style::new().fg::<DustyGray>(), "unresolved"),
+        paint(true, Style::new().fg::<DustyGray>(), "unresolved"),
         "\u{1b}[38;5;246munresolved\u{1b}[0m"
     );
+    assert_eq!(paint(false, Style::new().cyan().bold(), "fix"), "fix");
 }
 
 #[test]
 fn recorded_view_is_colored() {
-    let text = render(&model(true, false));
+    let text = render(&model(true, false), true);
     assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
     assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
     assert!(!text.contains("pending"));
@@ -71,7 +78,7 @@ fn recorded_view_is_colored() {
 
 #[test]
 fn pending_only_skips_final() {
-    let text = render(&model(false, true));
+    let text = render(&model(false, true), true);
     assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
     assert!(!text.contains("recorded"));
     assert!(!text.contains("final"));
@@ -80,7 +87,7 @@ fn pending_only_skips_final() {
 
 #[test]
 fn recorded_and_pending() {
-    let text = render(&model(true, true));
+    let text = render(&model(true, true), true);
     assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
     assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
     assert!(text.contains("\u{1b}[38;5;246mpending\u{1b}[0m"));
@@ -89,22 +96,25 @@ fn recorded_and_pending() {
 
 #[test]
 fn list_columns_line_up() {
-    let text = render_list(&[
-        ListRow {
-            name: "fix".to_string(),
-            sha: "abcdef123456".to_string(),
-            created: "2026-12-14 14:05:45".to_string(),
-            recorded: true,
-            pending: false,
-        },
-        ListRow {
-            name: "longer".to_string(),
-            sha: "123456abcdef".to_string(),
-            created: "2026-12-14 15:06:07".to_string(),
-            recorded: false,
-            pending: true,
-        },
-    ]);
+    let text = render_list(
+        &[
+            ListRow {
+                name: "fix".to_string(),
+                sha: "abcdef123456".to_string(),
+                created: "2026-12-14 14:05:45".to_string(),
+                recorded: true,
+                pending: false,
+            },
+            ListRow {
+                name: "longer".to_string(),
+                sha: "123456abcdef".to_string(),
+                created: "2026-12-14 15:06:07".to_string(),
+                recorded: false,
+                pending: true,
+            },
+        ],
+        true,
+    );
     assert!(text.contains("\u{1b}[35mabcdef123456\u{1b}[0m"));
     assert!(text.contains("\u{1b}[36;1mfix\u{1b}[0m"));
     assert!(text.contains("\u{1b}[36;1mlonger\u{1b}[0m"));
@@ -112,6 +122,28 @@ fn list_columns_line_up() {
     let recorded_at = lines[0].find("recorded").unwrap();
     let pending_at = lines[1].find("pending").unwrap();
     assert_eq!(recorded_at, pending_at);
+}
+
+#[test]
+fn plain_output_has_no_color() {
+    let detail = render(&model(true, true), false);
+    let list = render_list(
+        &[ListRow {
+            name: "fix-5-4".to_string(),
+            sha: "abcdef123456".to_string(),
+            created: "2026-12-14 14:05:45".to_string(),
+            recorded: true,
+            pending: true,
+        }],
+        false,
+    );
+    assert!(!detail.contains('\u{1b}'));
+    assert!(detail.contains("fix-5-4"));
+    assert!(detail.contains("recorded"));
+    assert!(detail.contains("pending"));
+    assert!(!list.contains('\u{1b}'));
+    assert!(list.contains("abcdef123456"));
+    assert!(list.contains("recorded"));
 }
 
 fn strip(text: &str) -> String {

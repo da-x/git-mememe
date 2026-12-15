@@ -15,6 +15,7 @@ pub mod snapshot;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use std::io::IsTerminal;
 
 #[derive(Parser)]
 #[command(name = "git-mememe")]
@@ -75,22 +76,25 @@ pub fn run() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::List { name } => match name {
-            Some(name) => {
-                let text = list::show(&name)?;
-                print!("{text}");
-                Ok(())
-            }
-            None => {
-                let text = list::list()?;
-                if text.is_empty() {
-                    println!("no mememes");
-                    std::process::exit(1);
+        Cmd::List { name } => {
+            let color = std::io::stdout().is_terminal();
+            match name {
+                Some(name) => {
+                    let text = list::show(&name, color)?;
+                    print!("{text}");
+                    Ok(())
                 }
-                print!("{text}");
-                Ok(())
+                None => {
+                    let text = list::list(color)?;
+                    if text.is_empty() {
+                        println!("no mememes");
+                        std::process::exit(1);
+                    }
+                    print!("{text}");
+                    Ok(())
+                }
             }
-        },
+        }
         Cmd::Show { args } => show::show(&args),
         Cmd::Fixup => fixup::fixup(),
     }

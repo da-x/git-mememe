@@ -100,7 +100,7 @@ Each replayed path prints `<path> applied`, `<path> conflict`, or `<path> binary
 
 `git mememe list <name>` shows that record: the unresolved commit and the fix commit, each with its committer time in that same form, then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line.
 
-Colors are always on, including when stdout is a pipe.
+Colors are on when stdout is a terminal. A pipe or a file gets the same text without color codes.
 
 ## Names
 

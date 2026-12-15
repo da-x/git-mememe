@@ -969,9 +969,10 @@ fn list_pending_only() {
     let out = repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
-    assert!(text.contains(&format!("\u{1b}[35m{short}\u{1b}[0m")));
+    assert!(!text.contains('\u{1b}'));
+    assert!(text.contains("fix-5-4"));
+    assert!(text.contains("pending"));
+    assert!(text.contains(short));
     assert!(!text.contains("final"));
     assert!(!text.contains("recorded"));
 }
@@ -982,13 +983,13 @@ fn list_recorded_colors_conflict_and_extra() {
     let out = saved.repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[35m"));
-    assert!(text.contains("\u{1b}[38;5;246munresolved\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[38;5;246mresolution\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[31mfoo.c\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[32mbar.c\u{1b}[0m"));
+    assert!(!text.contains('\u{1b}'));
+    assert!(text.contains("fix-5-4"));
+    assert!(text.contains("recorded"));
+    assert!(text.contains("unresolved"));
+    assert!(text.contains("resolution"));
+    assert!(text.contains("foo.c"));
+    assert!(text.contains("bar.c"));
     assert!(text.contains("conflict"));
     assert!(text.contains("extra"));
 }
@@ -1002,9 +1003,10 @@ fn list_recorded_plus_a_new_pending_snapshot() {
     let out = saved.repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
-    assert!(text.contains(&format!("\u{1b}[35m{}\u{1b}[0m", &pending[..12])));
+    assert!(!text.contains('\u{1b}'));
+    assert!(text.contains("recorded"));
+    assert!(text.contains("pending"));
+    assert!(text.contains(&pending[..12]));
 }
 
 #[test]
@@ -1097,11 +1099,11 @@ fn list_lists_names_in_columns() {
     let out = repo.mememe(&["list"]);
     assert_ok(&out);
     let text = stdout(&out);
-    assert!(text.contains("\u{1b}[35m"));
-    assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[36;1mlonger-name\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
-    assert!(text.contains("\u{1b}[33;1mpending\u{1b}[0m"));
+    assert!(!text.contains('\u{1b}'));
+    assert!(text.contains("fix-5-4"));
+    assert!(text.contains("longer-name"));
+    assert!(text.contains("recorded"));
+    assert!(text.contains("pending"));
     let lines: Vec<String> = text.lines().map(strip_ansi).collect();
     let recorded_at = lines
         .iter()
