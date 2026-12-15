@@ -1436,7 +1436,7 @@ fn clear_pending_removes_every_snapshot_and_leaves_recordings() {
     replay(&saved, "diff3");
     assert_ok(&saved.repo.mememe(&["snapshot", "other"]));
     assert_ok(&saved.repo.mememe(&["snapshot", "team/more"]));
-    let out = saved.repo.mememe(&["clear-pending"]);
+    let out = saved.repo.mememe(&["clear", "pending"]);
     assert_ok(&out);
     assert_eq!(stdout(&out), "cleared other\ncleared team/more\n");
     assert!(saved.repo.ref_sha("refs/merge-memory/pending/other").is_none());
@@ -1449,7 +1449,7 @@ fn clear_pending_removes_every_snapshot_and_leaves_recordings() {
 fn clear_pending_with_nothing_pending_leaves_recordings() {
     let saved = saved("diff3");
     let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
-    let out = saved.repo.mememe(&["clear-pending"]);
+    let out = saved.repo.mememe(&["clear", "pending"]);
     assert_ok(&out);
     assert!(stdout(&out).is_empty());
     assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
@@ -1464,7 +1464,7 @@ fn clear_pending_during_a_merge_leaves_the_conflict() {
     let stages = repo.stages();
     let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
     assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
-    assert_ok(&repo.mememe(&["clear-pending"]));
+    assert_ok(&repo.mememe(&["clear", "pending"]));
     assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
     assert_eq!(repo.read("foo.c"), disk);
     assert_eq!(repo.stages(), stages);
@@ -1488,8 +1488,23 @@ fn help_lists_commands_alphabetically() {
         assert_eq!(names, sorted, "{args:?}\n{}", stdout(&out));
         assert!(names.iter().any(|name| name == "apply"), "{names:?}");
         assert!(names.iter().any(|name| name == "help"), "{names:?}");
-        assert!(names.iter().any(|name| name == "clear-pending"), "{names:?}");
+        assert!(names.iter().any(|name| name == "clear"), "{names:?}");
         assert!(names.iter().any(|name| name == "snapshot"), "{names:?}");
+        assert!(!names.iter().any(|name| name == "pending"), "{names:?}");
+    }
+    for args in [&["clear", "--help"][..], &["clear", "-h"][..], &["help", "clear"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_git-mememe"))
+            .current_dir(dir.path())
+            .args(args)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        assert_ok(&out);
+        let names = command_names(&stdout(&out));
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted, "{args:?}\n{}", stdout(&out));
+        assert!(names.iter().any(|name| name == "pending"), "{names:?}");
     }
 }
 

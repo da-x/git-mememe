@@ -1,6 +1,7 @@
 //! Remember a conflicted merge, including edits outside the conflict hunks.
 
 pub mod apply;
+pub mod clear;
 pub mod conflict;
 pub mod copy;
 pub mod delete;
@@ -44,8 +45,11 @@ enum Cmd {
     },
     /// Delete the recorded resolution and pending snapshot for `name`.
     Delete { name: String },
-    /// Delete every pending snapshot, leaving recorded resolutions in place.
-    ClearPending,
+    /// Clear stored mememes.
+    Clear {
+        #[command(subcommand)]
+        cmd: ClearCmd,
+    },
     /// Rename a recorded resolution and pending snapshot.
     Rename { from: String, to: String },
     /// Copy a recorded resolution and pending snapshot.
@@ -64,13 +68,23 @@ enum Cmd {
     },
 }
 
+// Same unset display order as `Cmd`, so `clear` subcommands sort by name.
+#[derive(Subcommand)]
+#[command(next_display_order = None)]
+enum ClearCmd {
+    /// Delete every pending snapshot, leaving recorded resolutions in place.
+    Pending,
+}
+
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Delete { name } => delete::delete(&name),
-        Cmd::ClearPending => delete::clear_pending(),
+        Cmd::Clear { cmd } => match cmd {
+            ClearCmd::Pending => clear::pending(),
+        },
         Cmd::Rename { from, to } => rename::rename(&from, &to),
         Cmd::Copy { from, to } => copy::copy(&from, &to),
         Cmd::Apply { name } => {
