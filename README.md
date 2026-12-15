@@ -78,6 +78,10 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe show <name>` prints `git diff` between the unresolved snapshot and the fix. The patch is the conflict markers becoming the resolution, the edits outside those hunks, and files the resolution added or removed. Any other arguments are passed through to `git diff`, so `git mememe show --stat <name>` and `git mememe show <name> --stat` both print the stat. The name is the first argument that does not start with `-`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
 
+## diff
+
+`git mememe diff <from> <to>` prints `git range-diff` between the two resolutions. Each side is the patch from that mememe's unresolved snapshot to its fix, so this is a diff of those diffs. A change both resolutions make in the same way drops out. A result that differs, or a snapshot that differed before the same result, shows up. The direction is from `<from>` to `<to>`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
+
 ## apply
 
 Requires a recorded resolution for this name and a merge in progress. A snapshot that was never recorded is `not recorded`.

@@ -213,6 +213,19 @@ impl Git {
         self.text(&cmd)
     }
 
+    /// Second-order diff of the patch `from_base..from_fix` against `to_base..to_fix`.
+    pub fn range_diff(
+        &self,
+        from_base: &str,
+        from_fix: &str,
+        to_base: &str,
+        to_fix: &str,
+    ) -> Result<String> {
+        let from = format!("{from_base}..{from_fix}");
+        let to = format!("{to_base}..{to_fix}");
+        self.text(&["range-diff", &from, &to])
+    }
+
     pub fn diff_raw(&self, from: &str, to: &str) -> Result<Vec<RawDiff>> {
         let bytes = self.bytes(&[
             "diff-tree",

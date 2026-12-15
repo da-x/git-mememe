@@ -5,6 +5,7 @@ pub mod clear;
 pub mod conflict;
 pub mod copy;
 pub mod delete;
+pub mod diff;
 pub mod git;
 pub mod list;
 pub mod memory;
@@ -45,6 +46,13 @@ enum Cmd {
     },
     /// Delete the recorded resolution and pending snapshot for `name`.
     Delete { name: String },
+    /// Print the second-order diff of two recorded resolutions.
+    Diff {
+        /// Recorded resolution to compare from.
+        from: String,
+        /// Recorded resolution to compare to.
+        to: String,
+    },
     /// Clear stored mememes.
     Clear {
         #[command(subcommand)]
@@ -82,6 +90,7 @@ pub fn run() -> Result<()> {
         Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Delete { name } => delete::delete(&name),
+        Cmd::Diff { from, to } => diff::diff(&from, &to),
         Cmd::Clear { cmd } => match cmd {
             ClearCmd::Pending => clear::pending(),
         },

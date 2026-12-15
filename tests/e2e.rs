@@ -1430,6 +1430,67 @@ fn show_pending_or_unknown_fails() {
 }
 
 #[test]
+fn diff_shows_the_patch_difference_when_the_results_match() {
+    let saved = saved("diff3");
+    let from = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let from_tree = saved.repo.must(&["rev-parse", &format!("{from}^{{tree}}")]);
+    replay(&saved, "diff3");
+    let mut conflict = String::from_utf8(saved.repo.read("foo.c")).unwrap();
+    conflict.push_str("EXTRA\n");
+    saved.repo.write("foo.c", &conflict);
+    assert_ok(&saved.repo.mememe(&["snapshot", "other"]));
+    saved.repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    saved.repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&saved.repo);
+    assert_ok(&saved.repo.mememe(&["record", "other"]));
+    let to = saved.repo.ref_sha("refs/merge-memory/other").unwrap();
+    assert_eq!(saved.repo.must(&["rev-parse", &format!("{to}^{{tree}}")]), from_tree);
+    assert!(saved.repo.must(&["diff", &from, &to]).is_empty());
+    let head = saved.repo.head();
+    let out = saved.repo.mememe(&["diff", "fix-5-4", "other"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains('!'), "{text}");
+    assert!(text.contains("EXTRA"), "{text}");
+    assert!(text.contains("foo.c"), "{text}");
+    assert!(!text.contains("bar-fixed"), "{text}");
+    assert_eq!(saved.repo.head(), head);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), from);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/other").unwrap(), to);
+}
+
+#[test]
+fn diff_of_one_mememe_with_itself_is_equal() {
+    let saved = saved("diff3");
+    let out = saved.repo.mememe(&["diff", "fix-5-4", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains('='), "{text}");
+    assert!(!text.contains('!'), "{text}");
+    assert!(!text.contains("foo.c"), "{text}");
+}
+
+#[test]
+fn diff_rejects_pending_unknown_and_corrupt() {
+    let saved = saved("diff3");
+    let merge = saved.repo.head();
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "open"]));
+    let pending = saved.repo.mememe(&["diff", "open", "fix-5-4"]);
+    assert_fail(&pending);
+    assert!(stderr(&pending).contains("not recorded: open"));
+    let missing = saved.repo.mememe(&["diff", "fix-5-4", "missing"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    saved.repo.must(&["update-ref", "refs/merge-memory/bad", &merge]);
+    let corrupt = saved.repo.mememe(&["diff", "bad", "fix-5-4"]);
+    assert_fail(&corrupt);
+    assert!(stderr(&corrupt).contains("corrupt mememe: bad"));
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/open").is_some());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/bad").unwrap(), merge);
+}
+
+#[test]
 fn clear_pending_removes_every_snapshot_and_leaves_recordings() {
     let saved = saved("diff3");
     let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
