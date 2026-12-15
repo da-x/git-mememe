@@ -1494,6 +1494,20 @@ fn copy_during_a_merge_leaves_the_conflict() {
 }
 
 #[test]
+fn show_stat_is_passed_to_git_diff() {
+    let saved = saved("diff3");
+    for args in [vec!["show", "--stat", "fix-5-4"], vec!["show", "fix-5-4", "--stat"]] {
+        let out = saved.repo.mememe(&args);
+        assert_ok(&out);
+        let text = stdout(&out);
+        assert!(text.contains("foo.c"), "{text}");
+        assert!(text.contains("bar.c"), "{text}");
+        assert!(text.contains("files changed"), "{text}");
+        assert!(!text.contains("RESOLVED"), "{text}");
+    }
+}
+
+#[test]
 fn show_prints_the_resolution_diff() {
     let saved = saved("diff3");
     let head = saved.repo.head();

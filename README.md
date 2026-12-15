@@ -72,7 +72,7 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 ## show
 
-`git mememe show <name>` prints `git diff` between the unresolved snapshot and the fix. The patch is the conflict markers becoming the resolution, the edits outside those hunks, and files the resolution added or removed. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
+`git mememe show <name>` prints `git diff` between the unresolved snapshot and the fix. The patch is the conflict markers becoming the resolution, the edits outside those hunks, and files the resolution added or removed. Any other arguments are passed through to `git diff`, so `git mememe show --stat <name>` and `git mememe show <name> --stat` both print the stat. The name is the first argument that does not start with `-`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
 
 ## fixup
 

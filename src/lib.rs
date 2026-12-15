@@ -50,7 +50,13 @@ enum Cmd {
     /// List every resolution, or one when a name is given.
     List { name: Option<String> },
     /// Print the diff from the unresolved snapshot to the fix.
-    Show { name: String },
+    ///
+    /// Other arguments are passed to `git diff`.
+    Show {
+        /// The mememe name and any arguments passed through to `git diff`.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Rewrite stored mememes into the two-commit form. Temporary.
     Fixup,
 }
@@ -85,7 +91,7 @@ pub fn run() -> Result<()> {
                 Ok(())
             }
         },
-        Cmd::Show { name } => show::show(&name),
+        Cmd::Show { args } => show::show(&args),
         Cmd::Fixup => fixup::fixup(),
     }
 }

@@ -231,8 +231,20 @@ impl Git {
         self.stdin_text(&["update-ref", "--stdin"], script.as_bytes()).map(|_| ())
     }
 
-    pub fn diff_commits(&self, from: &str, to: &str) -> Result<String> {
-        self.text(&["diff", from, to])
+    pub fn diff_commits(
+        &self,
+        from: &str,
+        to: &str,
+        options: &[&str],
+        paths: &[&str],
+    ) -> Result<String> {
+        let mut cmd = Vec::with_capacity(options.len() + paths.len() + 3);
+        cmd.push("diff");
+        cmd.extend_from_slice(options);
+        cmd.push(from);
+        cmd.push(to);
+        cmd.extend_from_slice(paths);
+        self.text(&cmd)
     }
 
     pub fn diff_raw(&self, from: &str, to: &str) -> Result<Vec<RawDiff>> {
