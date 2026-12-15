@@ -114,7 +114,7 @@ Colors are on when stdout is a terminal. A pipe or a file gets the same text wit
 
 A name is one or more ref components separated by `/`. Each component starts with a letter or digit and continues with letters, digits, `.`, `_`, `+`, or `-`. The name `pending` is reserved, and so is any name that starts with `pending/`, because that prefix holds pending snapshots. Git cannot store a name that is a prefix of another name. The name is the only selector. There is no automatic match on the conflict text.
 
-A name may contain `@TARGET@`. While a merge is in progress, that token is replaced with the target from the first line of `MERGE_MSG`. The line must look like `Merge <anything> into <target>`, and `<target>` is the text after the last ` into `. `snapshot team/@TARGET@` with subject `Merge branch 'feature' into release-5.7` stores `team/release-5.7`. A name without the token does not read the merge message. After the merge commit is created the message file is gone, so a placeholder name no longer expands.
+A name may contain `@TARGET@`. While a merge is in progress, that token is replaced with the target from the first line of `MERGE_MSG`. When no merge is in progress and `HEAD` has more than one parent, the same replacement uses the first line of that commit's subject. The line must look like `Merge <anything> into <target>`, and `<target>` is the text after the last ` into `. `snapshot team/@TARGET@` with subject `Merge branch 'feature' into release-5.7` stores `team/release-5.7`. A name without the token does not read the merge message or `HEAD`. If `HEAD` is not a merge and no merge is in progress, the command prints `no merge in progress`.
 
 ## Refs
 

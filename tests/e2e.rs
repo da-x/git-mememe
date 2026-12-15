@@ -1188,6 +1188,63 @@ fn target_placeholder_uses_the_merge_subject() {
 }
 
 #[test]
+fn target_placeholder_uses_the_finished_merge_subject() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("Merge rocky-9.6-containers into release/5.6.0\n");
+    assert_ok(&repo.mememe(&["snapshot", "pre/@TARGET@"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_eq!(
+        repo.must(&["log", "-1", "--format=%s"]),
+        "Merge rocky-9.6-containers into release/5.6.0"
+    );
+    let out = repo.mememe(&["record", "pre/@TARGET@"]);
+    assert_ok(&out);
+    assert!(repo.ref_sha("refs/merge-memory/pre/release/5.6.0").is_some());
+    assert!(repo.ref_sha("refs/merge-memory/pending/pre/release/5.6.0").is_none());
+}
+
+#[test]
+fn target_placeholder_rejects_a_finished_merge_without_into() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("unrelated\n");
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    let out = repo.mememe(&["delete", "pre/@TARGET@"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("merge subject has no target: unrelated"));
+    assert!(repo.must(&["for-each-ref", "refs/merge-memory"]).is_empty());
+}
+
+#[test]
+fn target_placeholder_prefers_the_merge_message_over_head() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("Merge branch 'feature' into old-target\n");
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    repo.write("foo.c", "line1\nNEXT\nline3\n");
+    repo.commit_all("next-side");
+    repo.must(&["checkout", "main"]);
+    repo.write("foo.c", "line1\nMAIN2\nline3\n");
+    repo.commit_all("main2");
+    repo.must(&["checkout", "feature"]);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("Merge branch 'feature' into release-5.7\n");
+    assert_ok(&repo.mememe(&["snapshot", "team/@TARGET@"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/release-5.7").is_some());
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/old-target").is_none());
+}
+
+#[test]
 fn target_placeholder_outside_a_merge_leaves_no_ref() {
     let repo = Repo::new();
     repo.write("foo.c", "ok\n");

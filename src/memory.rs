@@ -28,8 +28,8 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Replace `@TARGET@` from the pending merge subject, then validate the name.
-/// `subject` is the first line of `MERGE_MSG`, when that file exists.
+/// Replace `@TARGET@` from the merge subject, then validate the name.
+/// `subject` is the first line of `MERGE_MSG`, or of `HEAD` when that commit is a merge.
 pub fn resolve_name(name: &str, subject: Option<&str>) -> Result<String> {
     let resolved = if name.contains(TARGET) {
         let Some(subject) = subject else {

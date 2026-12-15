@@ -159,16 +159,19 @@ impl Git {
     }
 
     /// First line of `MERGE_MSG` while a merge is in progress.
+    /// Otherwise the subject of `HEAD` when that commit has more than one parent.
     pub fn merge_subject(&self) -> Result<Option<String>> {
-        let Some(text) = self.read_git_file("MERGE_MSG")? else {
+        if let Some(text) = self.read_git_file("MERGE_MSG")? {
+            return Ok(first_line(&text));
+        }
+        if self.try_rev("HEAD")?.is_none() {
             return Ok(None);
-        };
-        Ok(text
-            .lines()
-            .next()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_string))
+        }
+        if self.parents("HEAD")?.len() < 2 {
+            return Ok(None);
+        }
+        let text = self.text(&["log", "-1", "--format=%s", "HEAD"])?;
+        Ok(first_line(&text))
     }
 
     pub fn read_git_file(&self, name: &str) -> Result<Option<String>> {
@@ -356,6 +359,14 @@ impl Git {
         }
         child.wait_with_output().context("git")
     }
+}
+
+fn first_line(text: &str) -> Option<String> {
+    text.lines()
+        .next()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
 }
 
 pub fn is_absent(sha: &str) -> bool {
