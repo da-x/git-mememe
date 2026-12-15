@@ -62,6 +62,8 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe delete <name>` removes that name from merge memory. It deletes `refs/merge-memory/<name>` and `refs/merge-memory/pending/<name>`, whichever of them exist, in one ref transaction. Each delete is checked against the ref's current sha. The commits stay in the object database. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing name prints `no such mememe: <name>` and exits 1. Success prints `deleted <name>`.
 
+`git mememe delete --prefix <prefix>` does the same for every mememe whose name is `<prefix>` or starts with `<prefix>/`. `team` matches `team` and `team/fix-5-4`, and does not match `teamwork`. The deletes share one transaction. Names print in sorted order as `deleted <name>`. No match prints `no such mememe: <prefix>`.
+
 ## clear
 
 `git mememe clear pending` deletes every `refs/merge-memory/pending/<name>` ref in one transaction. Recorded resolutions stay. The commits stay in the object database. `HEAD`, the index, the worktree, and an in-progress merge stay put. Each removed name prints `cleared <name>`. When nothing is pending, the command prints nothing and exits 0.
@@ -73,6 +75,8 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 ## copy
 
 `git mememe copy <from> <to>` duplicates that name. It creates `refs/merge-memory/<to>` and `refs/merge-memory/pending/<to>` for whichever of those refs exist on `<from>`, both pointing at the same commits. The commits stay as they are, including the `Name` line. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing source prints `no such mememe: <from>`. An existing destination prints `mememe exists: <to>`. The same name twice prints `same name: <from>`. A destination that is a prefix of a name which stays, or that sits under one, prints `prefix conflict: <to>` and writes nothing. Success prints `copied <from> to <to>`.
+
+`git mememe copy --prefix <from> <to>` copies every mememe under `<from>`, rewriting that prefix to `<to>`. `team/fix-5-4` becomes `release/fix-5-4`, and the exact name `<from>` becomes `<to>`. The same checks apply to each destination, and nothing is written unless every one passes. Lines print in source order as `copied <source> to <destination>`.
 
 ## show
 

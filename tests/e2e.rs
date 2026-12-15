@@ -1078,6 +1078,85 @@ fn delete_unknown_or_invalid_name_leaves_the_ref() {
 }
 
 #[test]
+fn delete_one_name_leaves_a_sibling() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/a"]));
+    assert_ok(&repo.mememe(&["snapshot", "team/b"]));
+    let sibling = repo.ref_sha("refs/merge-memory/pending/team/b").unwrap();
+    let out = repo.mememe(&["delete", "team/a"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "deleted team/a\n");
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/a").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/b").unwrap(), sibling);
+}
+
+#[test]
+fn delete_prefix_removes_matches_and_leaves_the_rest() {
+    let repo = Repo::new();
+    diverged(&repo);
+    let feature = repo.head();
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/a"]));
+    assert_ok(&repo.mememe(&["snapshot", "team/b"]));
+    assert_ok(&repo.mememe(&["snapshot", "other"]));
+    assert_ok(&repo.mememe(&["snapshot", "teamwork"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "team/a"]));
+    let recorded = repo.ref_sha("refs/merge-memory/team/a").unwrap();
+    let other = repo.ref_sha("refs/merge-memory/pending/other").unwrap();
+    let teamwork = repo.ref_sha("refs/merge-memory/pending/teamwork").unwrap();
+    repo.must(&["reset", "--hard", &feature]);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "--force", "team/a"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/a").is_some());
+    let out = repo.mememe(&["delete", "--prefix", "team"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "deleted team/a\ndeleted team/b\n");
+    assert!(repo.ref_sha("refs/merge-memory/team/a").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/a").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/b").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/other").unwrap(), other);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/teamwork").unwrap(), teamwork);
+    assert_eq!(repo.must(&["cat-file", "-t", &recorded]), "commit");
+}
+
+#[test]
+fn delete_prefix_with_no_match_leaves_every_ref() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let missing = saved.repo.mememe(&["delete", "--prefix", "missing"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    for name in ["pending", "../x"] {
+        assert_fail(&saved.repo.mememe(&["delete", "--prefix", name]));
+        assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    }
+}
+
+#[test]
+fn delete_prefix_during_a_merge_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    assert_ok(&repo.mememe(&["snapshot", "team/a"]));
+    assert_ok(&repo.mememe(&["snapshot", "team/b"]));
+    assert_ok(&repo.mememe(&["delete", "--prefix", "team"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/a").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/team/b").is_none());
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
+#[test]
 fn delete_during_a_merge_leaves_the_conflict() {
     let repo = Repo::new();
     diverged(&repo);
@@ -1366,6 +1445,104 @@ fn copy_refuses_a_prefix_of_the_source() {
     assert!(stderr(&out).contains("prefix conflict: team"));
     assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").unwrap(), pending);
     assert!(repo.ref_sha("refs/merge-memory/pending/team").is_none());
+}
+
+#[test]
+fn copy_prefix_rewrites_matches_and_leaves_sources() {
+    let repo = Repo::new();
+    diverged(&repo);
+    let feature = repo.head();
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/a"]));
+    assert_ok(&repo.mememe(&["snapshot", "team/b"]));
+    assert_ok(&repo.mememe(&["snapshot", "other"]));
+    assert_ok(&repo.mememe(&["snapshot", "teamwork"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "team/a"]));
+    let recorded = repo.ref_sha("refs/merge-memory/team/a").unwrap();
+    let team_b = repo.ref_sha("refs/merge-memory/pending/team/b").unwrap();
+    let teamwork = repo.ref_sha("refs/merge-memory/pending/teamwork").unwrap();
+    repo.must(&["reset", "--hard", &feature]);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "--force", "team/a"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/team/a").unwrap();
+    let out = repo.mememe(&["copy", "--prefix", "team", "release"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "copied team/a to release/a\ncopied team/b to release/b\n");
+    assert_eq!(repo.ref_sha("refs/merge-memory/team/a").unwrap(), recorded);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/a").unwrap(), pending);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/b").unwrap(), team_b);
+    assert_eq!(repo.ref_sha("refs/merge-memory/release/a").unwrap(), recorded);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/release/a").unwrap(), pending);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/release/b").unwrap(), team_b);
+    assert!(repo.ref_sha("refs/merge-memory/release/b").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/teamwork").unwrap(), teamwork);
+    assert!(repo.ref_sha("refs/merge-memory/pending/teamwork-copy").is_none());
+    assert!(repo.ref_sha("refs/merge-memory/pending/other").is_some());
+    assert!(repo.ref_sha("refs/merge-memory/pending/release/other").is_none());
+}
+
+#[test]
+fn copy_prefix_includes_the_exact_name() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["copy", "--prefix", "fix-5-4", "saved"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "copied fix-5-4 to saved\n");
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/saved").unwrap(), recorded);
+}
+
+#[test]
+fn copy_prefix_refuses_same_missing_existing_or_a_parent() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/a"]));
+    let source = repo.ref_sha("refs/merge-memory/pending/team/a").unwrap();
+    let missing = repo.mememe(&["copy", "--prefix", "missing", "release"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    assert!(repo.ref_sha("refs/merge-memory/pending/release").is_none());
+    let same = repo.mememe(&["copy", "--prefix", "team", "team"]);
+    assert_fail(&same);
+    assert!(stderr(&same).contains("same name: team"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/a").unwrap(), source);
+    assert_ok(&repo.mememe(&["snapshot", "release/a"]));
+    let existing = repo.mememe(&["copy", "--prefix", "team", "release"]);
+    assert_fail(&existing);
+    assert!(stderr(&existing).contains("mememe exists: release/a"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/a").unwrap(), source);
+    assert!(repo.ref_sha("refs/merge-memory/pending/release/b").is_none());
+    assert_ok(&repo.mememe(&["snapshot", "kept/a/nested"]));
+    let nested = repo.ref_sha("refs/merge-memory/pending/kept/a/nested").unwrap();
+    let conflict = repo.mememe(&["copy", "--prefix", "team", "kept"]);
+    assert_fail(&conflict);
+    assert!(stderr(&conflict).contains("prefix conflict: kept/a"));
+    assert!(repo.ref_sha("refs/merge-memory/pending/kept/a").is_none());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/kept/a/nested").unwrap(), nested);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/a").unwrap(), source);
+}
+
+#[test]
+fn copy_prefix_during_a_merge_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    assert_ok(&repo.mememe(&["snapshot", "team/a"]));
+    assert_ok(&repo.mememe(&["copy", "--prefix", "team", "release"]));
+    assert_eq!(
+        repo.ref_sha("refs/merge-memory/pending/team/a").unwrap(),
+        repo.ref_sha("refs/merge-memory/pending/release/a").unwrap()
+    );
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
 }
 
 #[test]

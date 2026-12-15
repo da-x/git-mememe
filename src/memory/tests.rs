@@ -34,6 +34,16 @@ fn target_comes_from_the_merge_subject() {
 }
 
 #[test]
+fn prefix_matches_a_component_boundary() {
+    assert!(matches_prefix("team", "team"));
+    assert!(matches_prefix("team/fix-5-4", "team"));
+    assert!(!matches_prefix("teamwork", "team"));
+    assert!(!matches_prefix("other", "team"));
+    assert_eq!(rewrite_prefix("team", "team", "release"), "release");
+    assert_eq!(rewrite_prefix("team/fix-5-4", "team", "release"), "release/fix-5-4");
+}
+
+#[test]
 fn sanitize_flattens_one_line() {
     assert_eq!(sanitize("a\tb\nc\x1b[31mred"), "a b c red");
 }

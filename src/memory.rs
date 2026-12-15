@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use anyhow::{bail, Result};
 
 const TARGET: &str = "@TARGET@";
@@ -53,6 +55,55 @@ fn merge_target(subject: &str) -> Result<String> {
         bail!("merge subject has no target: {subject}");
     }
     Ok(target.to_string())
+}
+
+pub struct Stored {
+    pub name: String,
+    pub recorded: Option<String>,
+    pub pending: Option<String>,
+}
+
+/// Recorded and pending refs grouped by mememe name, in name order.
+pub fn stored_mememes(refs: &[(String, String)]) -> Vec<Stored> {
+    let mut rows = BTreeMap::<String, Stored>::new();
+    for (sha, refname) in refs {
+        let (name, pending) = if let Some(name) = refname.strip_prefix("refs/merge-memory/pending/")
+        {
+            (name, true)
+        } else if let Some(name) = refname.strip_prefix("refs/merge-memory/") {
+            (name, false)
+        } else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let row = rows.entry(name.to_string()).or_insert_with(|| Stored {
+            name: name.to_string(),
+            recorded: None,
+            pending: None,
+        });
+        if pending {
+            row.pending = Some(sha.clone());
+        } else {
+            row.recorded = Some(sha.clone());
+        }
+    }
+    rows.into_values().collect()
+}
+
+/// `prefix` itself, or a name under `prefix/`. `team` does not match `teamwork`.
+pub fn matches_prefix(name: &str, prefix: &str) -> bool {
+    name == prefix || name.starts_with(&format!("{prefix}/"))
+}
+
+/// Replace `from` with `to` on a name that [`matches_prefix`].
+pub fn rewrite_prefix(name: &str, from: &str, to: &str) -> String {
+    if name == from {
+        return to.to_string();
+    }
+    let rest = name.strip_prefix(from).unwrap().strip_prefix('/').unwrap();
+    format!("{to}/{rest}")
 }
 
 fn valid_component(component: &str) -> bool {

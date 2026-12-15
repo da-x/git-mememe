@@ -45,7 +45,12 @@ enum Cmd {
         staged: bool,
     },
     /// Delete the recorded resolution and pending snapshot for `name`.
-    Delete { name: String },
+    Delete {
+        name: String,
+        /// Delete every mememe under this name, including the name itself.
+        #[arg(long)]
+        prefix: bool,
+    },
     /// Print the second-order diff of two recorded resolutions.
     Diff {
         /// Recorded resolution to compare from.
@@ -61,7 +66,13 @@ enum Cmd {
     /// Rename a recorded resolution and pending snapshot.
     Rename { from: String, to: String },
     /// Copy a recorded resolution and pending snapshot.
-    Copy { from: String, to: String },
+    Copy {
+        from: String,
+        to: String,
+        /// Copy every mememe under `from`, rewriting that prefix to `to`.
+        #[arg(long)]
+        prefix: bool,
+    },
     /// Replay a recorded resolution onto the current conflict.
     Apply { name: String },
     /// List every resolution, or one when a name is given.
@@ -89,13 +100,13 @@ pub fn run() -> Result<()> {
     match cli.cmd {
         Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
-        Cmd::Delete { name } => delete::delete(&name),
+        Cmd::Delete { name, prefix } => delete::delete(&name, prefix),
         Cmd::Diff { from, to } => diff::diff(&from, &to),
         Cmd::Clear { cmd } => match cmd {
             ClearCmd::Pending => clear::pending(),
         },
         Cmd::Rename { from, to } => rename::rename(&from, &to),
-        Cmd::Copy { from, to } => copy::copy(&from, &to),
+        Cmd::Copy { from, to, prefix } => copy::copy(&from, &to, prefix),
         Cmd::Apply { name } => {
             if !apply::apply(&name)? {
                 std::process::exit(1);
