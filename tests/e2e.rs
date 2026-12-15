@@ -155,6 +155,22 @@ fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
+fn deleted_by_us_merge(repo: &Repo) {
+    repo.write("foo.c", "line1\nbase\nline3\n");
+    repo.write("keep.txt", "base\n");
+    repo.write("bar.c", "bar\n");
+    repo.commit_all("base");
+    repo.must(&["branch", "feature"]);
+    repo.write("foo.c", "line1\nMAIN\nline3\n");
+    repo.write("keep.txt", "theirs\n");
+    repo.commit_all("main-side");
+    repo.must(&["checkout", "feature"]);
+    repo.must(&["rm", "keep.txt"]);
+    repo.write("foo.c", "line1\nFEATURE\nline3\n");
+    repo.commit_all("feature-side");
+    assert!(repo.merge("main", "diff3"), "expected a conflict");
+}
+
 fn diverged(repo: &Repo) {
     repo.write("foo.c", "line1\nkeep\nline3\n");
     repo.write("bar.c", "bar\n");
@@ -260,6 +276,75 @@ fn snapshot_merge_style_stores_on_disk_markers() {
     assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
     let blob = repo.must_bytes(&["cat-file", "blob", "refs/merge-memory/pending/fix-5-4:foo.c"]);
     assert_eq!(blob, disk);
+}
+
+#[test]
+fn snapshot_omits_a_file_deleted_by_us() {
+    let repo = Repo::new();
+    deleted_by_us_merge(&repo);
+    let status = repo.must(&["status", "--porcelain"]);
+    assert!(status.contains("DU keep.txt"), "{status}");
+    let disk = repo.read("keep.txt");
+    assert_eq!(disk, b"theirs\n");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    let foo = repo.read("foo.c");
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let listed = repo.must(&["ls-tree", "-r", "--name-only", "refs/merge-memory/pending/fix-5-4"]);
+    assert!(!listed.lines().any(|line| line == "keep.txt"), "{listed}");
+    assert!(listed.lines().any(|line| line == "foo.c"), "{listed}");
+    assert_eq!(
+        repo.must_bytes(&["cat-file", "blob", "refs/merge-memory/pending/fix-5-4:foo.c"]),
+        foo
+    );
+    assert_eq!(repo.read("keep.txt"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
+#[test]
+fn record_keeps_a_file_added_back_after_deleted_by_us() {
+    let repo = Repo::new();
+    deleted_by_us_merge(&repo);
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.must(&["add", "foo.c", "keep.txt"]);
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    let out = repo.mememe(&["show", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("keep.txt"), "{text}");
+    assert!(text.contains("theirs"), "{text}");
+    let fix = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    assert!(repo
+        .must(&["ls-tree", "-r", "--name-only", &format!("{fix}^1")])
+        .lines()
+        .all(|line| line != "keep.txt"));
+    assert!(repo
+        .must(&["ls-tree", "-r", "--name-only", &fix])
+        .lines()
+        .any(|line| line == "keep.txt"));
+}
+
+#[test]
+fn record_omits_a_deleted_by_us_file_that_stays_deleted() {
+    let repo = Repo::new();
+    deleted_by_us_merge(&repo);
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.must(&["add", "foo.c"]);
+    repo.must(&["rm", "keep.txt"]);
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "fix-5-4"]));
+    let fix = repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    for rev in [format!("{fix}^1"), fix] {
+        let listed = repo.must(&["ls-tree", "-r", "--name-only", &rev]);
+        assert!(listed.lines().all(|line| line != "keep.txt"), "{listed}");
+    }
+    let out = repo.mememe(&["show", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(!stdout(&out).contains("keep.txt"));
 }
 
 #[test]

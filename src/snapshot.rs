@@ -36,6 +36,9 @@ pub fn snapshot(name: &str, force: bool) -> Result<()> {
         }
     }
     for path in &unmerged {
+        if deleted_by_us(&stages, path) {
+            continue;
+        }
         let bytes = git.read_worktree(path)?.ok_or_else(|| anyhow!("missing {path}"))?;
         let sha = git.hash_object(&bytes)?;
         files.push(BlobFile { path: path.clone(), mode: stage_mode(&stages, path), sha });
@@ -46,6 +49,25 @@ pub fn snapshot(name: &str, force: bool) -> Result<()> {
     parents.extend(merge_heads);
     let commit = git.commit_tree(&tree, &parents, &message)?;
     git.update_ref(&pending_name, &commit)
+}
+
+/// Stage 1 and stage 3, with no stage 2. Git calls this "deleted by us".
+fn deleted_by_us(stages: &[StageEntry], path: &str) -> bool {
+    let mut base = false;
+    let mut ours = false;
+    let mut theirs = false;
+    for entry in stages {
+        if entry.path != path {
+            continue;
+        }
+        match entry.stage {
+            1 => base = true,
+            2 => ours = true,
+            3 => theirs = true,
+            _ => {}
+        }
+    }
+    base && theirs && !ours
 }
 
 fn stage_mode(stages: &[StageEntry], path: &str) -> String {

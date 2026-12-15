@@ -42,7 +42,7 @@ Git dispatches `git mememe` to the `git-mememe` binary on `PATH`. The topics ins
 
 Requires `MERGE_HEAD` and at least one unmerged path.
 
-It builds a tree of the repository as it sits. Unmerged paths are stored as the bytes on disk, conflict markers included. Every other path is the stage-0 blob already in the index. The tree is written with `git hash-object` and `git mktree`, so the index, `HEAD`, and `MERGE_HEAD` stay put.
+It builds a tree of the repository as it sits. Unmerged paths are stored as the bytes on disk, conflict markers included. A path Git calls deleted by us (stage 1 and stage 3, no stage 2) is left out. Every other path is the stage-0 blob already in the index. The tree is written with `git hash-object` and `git mktree`, so the index, `HEAD`, and `MERGE_HEAD` stay put.
 
 That tree becomes a commit with subject `UNRESOLVED MERGE`. The body records the name, ours (`HEAD`), and theirs (`MERGE_HEAD`). The parents are the ones `git commit` would write after `git add` of those conflicted paths: `HEAD`, then every commit in `MERGE_HEAD`. `git show` on that commit is the combined diff, so it presents the hunks that match neither parent. The commit is stored at `refs/merge-memory/pending/<name>`. If that ref already exists, snapshot fails with `snapshot exists` unless `--force` is given, which replaces the pending snapshot. The recorded ref stays either way. Aborting the merge leaves both refs where they are.
 
