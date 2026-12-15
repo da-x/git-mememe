@@ -497,7 +497,7 @@ fn record_includes_a_fixup_commit() {
     repo.write("fixup.txt", "fix\n");
     repo.commit_all("fixup");
     assert_ok(&repo.mememe(&["record", "fix-5-4"]));
-    let out = repo.mememe(&["view", "fix-5-4"]);
+    let out = repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
     assert!(text.contains("fixup.txt"));
@@ -674,7 +674,7 @@ fn second_record_replaces_the_ref() {
         format!("{head} {merge_head}")
     );
     assert_eq!(saved.repo.must(&["log", "-1", "--format=%P", &link2]), unresolved);
-    let out = saved.repo.mememe(&["view", "fix-5-4"]);
+    let out = saved.repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     assert!(!stdout(&out).contains("older"));
 }
@@ -907,7 +907,7 @@ fn apply_reports_binary_and_still_applies_text() {
 }
 
 #[test]
-fn view_shows_committer_time_in_the_local_zone() {
+fn list_shows_committer_time_in_the_local_zone() {
     let repo = Repo::new();
     diverged(&repo);
     assert!(repo.merge("main", "diff3"), "expected a conflict");
@@ -928,45 +928,45 @@ fn view_shows_committer_time_in_the_local_zone() {
             ("GIT_COMMITTER_DATE", "2002-02-02T05:06:07+00:00"),
         ],
     ));
-    let detail = repo.mememe_at(&["view", "fix-5-4"], &[("TZ", "UTC")]);
+    let detail = repo.mememe_at(&["list", "fix-5-4"], &[("TZ", "UTC")]);
     assert_ok(&detail);
     let text = stdout(&detail);
     assert!(text.contains("2001-01-01 03:04:05"));
     assert!(text.contains("2002-02-02 05:06:07"));
-    let list = repo.mememe_at(&["view"], &[("TZ", "UTC")]);
+    let list = repo.mememe_at(&["list"], &[("TZ", "UTC")]);
     assert_ok(&list);
     assert!(stdout(&list).contains("2002-02-02 05:06:07"));
 }
 
 #[test]
-fn view_with_nothing_saved() {
+fn list_with_nothing_saved() {
     let repo = Repo::new();
     repo.write("foo.c", "ok\n");
     repo.commit_all("base");
-    let out = repo.mememe(&["view"]);
+    let out = repo.mememe(&["list"]);
     assert_fail(&out);
     assert_eq!(stdout(&out), "no mememes\n");
 }
 
 #[test]
-fn view_unknown_name() {
+fn list_unknown_name() {
     let repo = Repo::new();
     repo.write("foo.c", "ok\n");
     repo.commit_all("base");
-    let out = repo.mememe(&["view", "fix-5-4"]);
+    let out = repo.mememe(&["list", "fix-5-4"]);
     assert_fail(&out);
     assert!(stderr(&out).contains("no such mememe: fix-5-4"));
 }
 
 #[test]
-fn view_pending_only() {
+fn list_pending_only() {
     let repo = Repo::new();
     diverged(&repo);
     assert!(repo.merge("main", "diff3"));
     assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
     let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
     let short = &pending[..12];
-    let out = repo.mememe(&["view", "fix-5-4"]);
+    let out = repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
     assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
@@ -977,9 +977,9 @@ fn view_pending_only() {
 }
 
 #[test]
-fn view_recorded_colors_conflict_and_extra() {
+fn list_recorded_colors_conflict_and_extra() {
     let saved = saved("diff3");
-    let out = saved.repo.mememe(&["view", "fix-5-4"]);
+    let out = saved.repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
     assert!(text.contains("\u{1b}[36;1mfix-5-4\u{1b}[0m"));
@@ -994,12 +994,12 @@ fn view_recorded_colors_conflict_and_extra() {
 }
 
 #[test]
-fn view_recorded_plus_a_new_pending_snapshot() {
+fn list_recorded_plus_a_new_pending_snapshot() {
     let saved = saved("diff3");
     replay(&saved, "diff3");
     assert_ok(&saved.repo.mememe(&["snapshot", "fix-5-4"]));
     let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
-    let out = saved.repo.mememe(&["view", "fix-5-4"]);
+    let out = saved.repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&out);
     let text = stdout(&out);
     assert!(text.contains("\u{1b}[32;1mrecorded\u{1b}[0m"));
@@ -1064,7 +1064,7 @@ fn fixup_turns_an_old_resolution_into_a_fix_commit() {
     assert_eq!(repo.must(&["rev-parse", &format!("{link}^{{tree}}")]), tree);
     assert_eq!(repo.must(&["log", "-1", "--format=%B", &link]), "RESOLUTION\n\nName: fix-5-4");
     assert_eq!(repo.must(&["log", "-1", "--format=%an", &link]), "Old Author");
-    let view = repo.mememe(&["view", "fix-5-4"]);
+    let view = repo.mememe(&["list", "fix-5-4"]);
     assert_ok(&view);
     let again = repo.mememe(&["fixup"]);
     assert_ok(&again);
@@ -1085,7 +1085,7 @@ fn fixup_leaves_a_current_recording_unchanged() {
 }
 
 #[test]
-fn view_lists_names_in_columns() {
+fn list_lists_names_in_columns() {
     let repo = Repo::new();
     diverged(&repo);
     assert!(repo.merge("main", "diff3"));
@@ -1094,7 +1094,7 @@ fn view_lists_names_in_columns() {
     repo.write("foo.c", "line1\nRESOLVED\nline3\n");
     finish_merge(&repo);
     assert_ok(&repo.mememe(&["record", "fix-5-4"]));
-    let out = repo.mememe(&["view"]);
+    let out = repo.mememe(&["list"]);
     assert_ok(&out);
     let text = stdout(&out);
     assert!(text.contains("\u{1b}[35m"));
@@ -1207,7 +1207,7 @@ fn target_placeholder_uses_the_merge_subject() {
     repo.write_merge_msg("Merge branch 'feature' into release-5.7\n\n# comment into ignored\n");
     assert_ok(&repo.mememe(&["snapshot", "team/@TARGET@"]));
     assert!(repo.ref_sha("refs/merge-memory/pending/team/release-5.7").is_some());
-    let listed = repo.mememe(&["view", "team/@TARGET@"]);
+    let listed = repo.mememe(&["list", "team/@TARGET@"]);
     assert_ok(&listed);
     assert!(stdout(&listed).contains("team/release-5.7"));
     assert_ok(&repo.mememe(&["delete", "team/@TARGET@"]));
@@ -1251,10 +1251,10 @@ fn slash_name_round_trips() {
     assert!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").is_none());
     let recorded = repo.ref_sha("refs/merge-memory/team/fix-5-4");
     assert!(recorded.is_some());
-    let listed = repo.mememe(&["view"]);
+    let listed = repo.mememe(&["list"]);
     assert_ok(&listed);
     assert!(stdout(&listed).contains("team/fix-5-4"));
-    let detail = repo.mememe(&["view", "team/fix-5-4"]);
+    let detail = repo.mememe(&["list", "team/fix-5-4"]);
     assert_ok(&detail);
     assert!(stdout(&detail).contains("team/fix-5-4"));
     assert_ok(&repo.mememe(&["delete", "team/fix-5-4"]));

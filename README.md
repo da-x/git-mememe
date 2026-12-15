@@ -34,7 +34,7 @@ On the next hop, once that merge is conflicted again:
 git mememe apply <name>
 ```
 
-`view` with no name lists every mememe. `view <name>` shows one.
+`list` with no name lists every mememe. `list <name>` shows one.
 
 Git dispatches `git mememe` to the `git-mememe` binary on `PATH`. The topics install hook (`bash .topics-install` from the topics workdir) builds the release binary into `~/.local/bin` when sources are newer than the installed binary. `git mememe --help` is rewritten by Git into a man-page lookup; `git mememe help` prints the command list.
 
@@ -94,11 +94,11 @@ A clean result is written into the worktree and staged. A result that still conf
 
 Each replayed path prints `<path> applied`, `<path> conflict`, or `<path> binary`. The command exits 0 only when every one of those paths applied. Clean paths are still written when another path conflicts.
 
-## view
+## list
 
-`git mememe view` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot), that commit's committer time in the local zone as `YYYY-MM-DD HH:MM:SS`, and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.
+`git mememe list` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot), that commit's committer time in the local zone as `YYYY-MM-DD HH:MM:SS`, and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.
 
-`git mememe view <name>` shows that record: the unresolved commit and the fix commit, each with its committer time in that same form, then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line.
+`git mememe list <name>` shows that record: the unresolved commit and the fix commit, each with its committer time in that same form, then each changed path with added and removed line counts. A path is labeled `conflict` when the unresolved blob contains conflict markers, `extra` when it is an edit outside those markers, `add` when the resolution created it, or `delete` when the resolution removed it. A new snapshot taken after a record appears as its own pending line.
 
 Colors are always on, including when stdout is a pipe.
 

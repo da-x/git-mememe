@@ -6,12 +6,12 @@ pub mod copy;
 pub mod delete;
 pub mod fixup;
 pub mod git;
+pub mod list;
 pub mod memory;
 pub mod record;
 pub mod rename;
 pub mod show;
 pub mod snapshot;
-pub mod view;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -47,8 +47,8 @@ enum Cmd {
     Copy { from: String, to: String },
     /// Replay a recorded resolution onto the current conflict.
     Apply { name: String },
-    /// Show one resolution, or list them when no name is given.
-    View { name: Option<String> },
+    /// List every resolution, or one when a name is given.
+    List { name: Option<String> },
     /// Print the diff from the unresolved snapshot to the fix.
     Show { name: String },
     /// Rewrite stored mememes into the two-commit form. Temporary.
@@ -69,14 +69,14 @@ pub fn run() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::View { name } => match name {
+        Cmd::List { name } => match name {
             Some(name) => {
-                let text = view::show(&name)?;
+                let text = list::show(&name)?;
                 print!("{text}");
                 Ok(())
             }
             None => {
-                let text = view::list()?;
+                let text = list::list()?;
                 if text.is_empty() {
                     println!("no mememes");
                     std::process::exit(1);
