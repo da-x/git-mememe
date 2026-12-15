@@ -41,6 +41,8 @@ enum Cmd {
     },
     /// Delete the recorded resolution and pending snapshot for `name`.
     Delete { name: String },
+    /// Delete every pending snapshot, leaving recorded resolutions in place.
+    ClearPending,
     /// Rename a recorded resolution and pending snapshot.
     Rename { from: String, to: String },
     /// Copy a recorded resolution and pending snapshot.
@@ -65,6 +67,7 @@ pub fn run() -> Result<()> {
         Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Delete { name } => delete::delete(&name),
+        Cmd::ClearPending => delete::clear_pending(),
         Cmd::Rename { from, to } => rename::rename(&from, &to),
         Cmd::Copy { from, to } => copy::copy(&from, &to),
         Cmd::Apply { name } => {

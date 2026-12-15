@@ -62,6 +62,10 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe delete <name>` removes that name from merge memory. It deletes `refs/merge-memory/<name>` and `refs/merge-memory/pending/<name>`, whichever of them exist, in one ref transaction. Each delete is checked against the ref's current sha. The commits stay in the object database. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing name prints `no such mememe: <name>` and exits 1. Success prints `deleted <name>`.
 
+## clear-pending
+
+`git mememe clear-pending` deletes every `refs/merge-memory/pending/<name>` ref in one transaction. Recorded resolutions stay. The commits stay in the object database. `HEAD`, the index, the worktree, and an in-progress merge stay put. Each removed name prints `cleared <name>`. When nothing is pending, the command prints nothing and exits 0.
+
 ## rename
 
 `git mememe rename <from> <to>` moves that name. It moves `refs/merge-memory/<from>` and `refs/merge-memory/pending/<from>`, whichever exist, to `<to>` in one ref transaction. The commits stay as they are, including the `Name` line inside them. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing source prints `no such mememe: <from>`. An existing destination prints `mememe exists: <to>`. The same name twice prints `same name: <from>`. Success prints `renamed <from> to <to>`.
@@ -108,7 +112,7 @@ A name may contain `@TARGET@`. While a merge is in progress, that token is repla
 
 | Ref | What it holds |
 | --- | --- |
-| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. Removed by `delete`. Moved by `rename`. Copied by `copy`. |
+| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. Removed by `delete` and `clear-pending`. Moved by `rename`. Copied by `copy`. |
 | `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. Removed by `delete`. Moved by `rename`. Copied by `copy`. |
 
 ## License

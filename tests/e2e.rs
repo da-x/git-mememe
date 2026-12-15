@@ -1429,6 +1429,48 @@ fn show_pending_or_unknown_fails() {
     assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_some());
 }
 
+#[test]
+fn clear_pending_removes_every_snapshot_and_leaves_recordings() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "other"]));
+    assert_ok(&saved.repo.mememe(&["snapshot", "team/more"]));
+    let out = saved.repo.mememe(&["clear-pending"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "cleared other\ncleared team/more\n");
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/other").is_none());
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/team/more").is_none());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    assert_eq!(saved.repo.must(&["cat-file", "-t", &recorded]), "commit");
+}
+
+#[test]
+fn clear_pending_with_nothing_pending_leaves_recordings() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["clear-pending"]);
+    assert_ok(&out);
+    assert!(stdout(&out).is_empty());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+}
+
+#[test]
+fn clear_pending_during_a_merge_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["clear-pending"]));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_none());
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
 fn strip_ansi(text: &str) -> String {
     let mut out = String::new();
     let bytes = text.as_bytes();
