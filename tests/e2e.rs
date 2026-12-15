@@ -1382,6 +1382,145 @@ fn rename_between_a_name_and_its_prefix() {
     assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").unwrap(), pending);
 }
 
+#[test]
+fn copy_duplicates_a_recorded_name_and_leaves_it() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let head = saved.repo.head();
+    let out = saved.repo.mememe(&["copy", "fix-5-4", "done"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "copied fix-5-4 to done\n");
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/done").unwrap(), recorded);
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/done").is_none());
+    assert_eq!(saved.repo.head(), head);
+}
+
+#[test]
+fn copy_duplicates_a_pending_snapshot() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = repo.mememe(&["copy", "fix-5-4", "done"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "copied fix-5-4 to done\n");
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/done").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/done").is_none());
+}
+
+#[test]
+fn copy_duplicates_recorded_and_pending_together() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "--force", "fix-5-4"]));
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let pending = saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["copy", "fix-5-4", "done"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "copied fix-5-4 to done\n");
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/done").unwrap(), recorded);
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/pending/done").unwrap(), pending);
+}
+
+#[test]
+fn copy_missing_same_or_invalid_leaves_the_ref() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let missing = saved.repo.mememe(&["copy", "missing", "done"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    assert!(saved.repo.ref_sha("refs/merge-memory/done").is_none());
+    let same = saved.repo.mememe(&["copy", "fix-5-4", "fix-5-4"]);
+    assert_fail(&same);
+    assert!(stderr(&same).contains("same name: fix-5-4"));
+    for name in ["pending", "../x"] {
+        assert_fail(&saved.repo.mememe(&["copy", "fix-5-4", name]));
+        assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+    }
+}
+
+#[test]
+fn copy_refuses_an_existing_destination() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["snapshot", "other"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let other = repo.ref_sha("refs/merge-memory/pending/other").unwrap();
+    let out = repo.mememe(&["copy", "fix-5-4", "other"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("mememe exists: other"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/other").unwrap(), other);
+}
+
+#[test]
+fn copy_refuses_a_prefix_of_the_source() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "team/fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").unwrap();
+    let out = repo.mememe(&["copy", "team/fix-5-4", "team"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("prefix conflict: team"));
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/team/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/pending/team").is_none());
+}
+
+#[test]
+fn copy_during_a_merge_leaves_the_conflict() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    let disk = repo.read("foo.c");
+    let stages = repo.stages();
+    let merge_head = repo.must(&["rev-parse", "MERGE_HEAD"]);
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    assert_ok(&repo.mememe(&["copy", "fix-5-4", "done"]));
+    assert_eq!(
+        repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(),
+        repo.ref_sha("refs/merge-memory/pending/done").unwrap()
+    );
+    assert_eq!(repo.read("foo.c"), disk);
+    assert_eq!(repo.stages(), stages);
+    assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
+}
+
+#[test]
+fn show_prints_the_resolution_diff() {
+    let saved = saved("diff3");
+    let head = saved.repo.head();
+    let out = saved.repo.mememe(&["show", "fix-5-4"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("RESOLVED"), "{text}");
+    assert!(text.contains("bar-fixed"), "{text}");
+    assert!(text.contains("<<<<<<<"), "{text}");
+    assert_eq!(saved.repo.head(), head);
+}
+
+#[test]
+fn show_pending_or_unknown_fails() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.mememe(&["show", "fix-5-4"]);
+    assert_fail(&pending);
+    assert!(stderr(&pending).contains("not recorded: fix-5-4"));
+    let missing = repo.mememe(&["show", "missing"]);
+    assert_fail(&missing);
+    assert!(stderr(&missing).contains("no such mememe: missing"));
+    assert!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_some());
+}
+
 fn strip_ansi(text: &str) -> String {
     let mut out = String::new();
     let bytes = text.as_bytes();

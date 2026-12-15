@@ -231,6 +231,10 @@ impl Git {
         self.stdin_text(&["update-ref", "--stdin"], script.as_bytes()).map(|_| ())
     }
 
+    pub fn diff_commits(&self, from: &str, to: &str) -> Result<String> {
+        self.text(&["diff", from, to])
+    }
+
     pub fn diff_raw(&self, from: &str, to: &str) -> Result<Vec<RawDiff>> {
         let bytes = self.bytes(&[
             "diff-tree",

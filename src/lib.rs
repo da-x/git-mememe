@@ -2,12 +2,14 @@
 
 pub mod apply;
 pub mod conflict;
+pub mod copy;
 pub mod delete;
 pub mod fixup;
 pub mod git;
 pub mod memory;
 pub mod record;
 pub mod rename;
+pub mod show;
 pub mod snapshot;
 pub mod view;
 
@@ -41,10 +43,14 @@ enum Cmd {
     Delete { name: String },
     /// Rename a recorded resolution and pending snapshot.
     Rename { from: String, to: String },
+    /// Copy a recorded resolution and pending snapshot.
+    Copy { from: String, to: String },
     /// Replay a recorded resolution onto the current conflict.
     Apply { name: String },
     /// Show one resolution, or list them when no name is given.
     View { name: Option<String> },
+    /// Print the diff from the unresolved snapshot to the fix.
+    Show { name: String },
     /// Rewrite stored mememes into the two-commit form. Temporary.
     Fixup,
 }
@@ -56,6 +62,7 @@ pub fn run() -> Result<()> {
         Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Delete { name } => delete::delete(&name),
         Cmd::Rename { from, to } => rename::rename(&from, &to),
+        Cmd::Copy { from, to } => copy::copy(&from, &to),
         Cmd::Apply { name } => {
             if !apply::apply(&name)? {
                 std::process::exit(1);
@@ -78,6 +85,7 @@ pub fn run() -> Result<()> {
                 Ok(())
             }
         },
+        Cmd::Show { name } => show::show(&name),
         Cmd::Fixup => fixup::fixup(),
     }
 }

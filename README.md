@@ -66,6 +66,14 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe rename <from> <to>` moves that name. It moves `refs/merge-memory/<from>` and `refs/merge-memory/pending/<from>`, whichever exist, to `<to>` in one ref transaction. The commits stay as they are, including the `Name` line inside them. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing source prints `no such mememe: <from>`. An existing destination prints `mememe exists: <to>`. The same name twice prints `same name: <from>`. Success prints `renamed <from> to <to>`.
 
+## copy
+
+`git mememe copy <from> <to>` duplicates that name. It creates `refs/merge-memory/<to>` and `refs/merge-memory/pending/<to>` for whichever of those refs exist on `<from>`, both pointing at the same commits. The commits stay as they are, including the `Name` line. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing source prints `no such mememe: <from>`. An existing destination prints `mememe exists: <to>`. The same name twice prints `same name: <from>`. A destination that is a prefix of a name which stays, or that sits under one, prints `prefix conflict: <to>` and writes nothing. Success prints `copied <from> to <to>`.
+
+## show
+
+`git mememe show <name>` prints `git diff` between the unresolved snapshot and the fix. The patch is the conflict markers becoming the resolution, the edits outside those hunks, and files the resolution added or removed. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
+
 ## fixup
 
 Temporary. `git mememe fixup` rewrites stored mememes into the two-commit form. An unresolved commit that is missing merge parents gains `Ours` and `Theirs` from its message. A resolution with extra parents becomes a fix commit whose only parent is that unresolved commit. The tree, message, author, and committer stay as they were. A mememe that is already in the new form is left unchanged. `HEAD` and the index stay put.
@@ -104,8 +112,8 @@ A name may contain `@TARGET@`. While a merge is in progress, that token is repla
 
 | Ref | What it holds |
 | --- | --- |
-| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. Removed by `delete`. Moved by `rename`. |
-| `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. Removed by `delete`. Moved by `rename`. |
+| `refs/merge-memory/pending/<name>` | The latest unresolved snapshot. Replaced by `snapshot --force`. Removed by `delete`. Moved by `rename`. Copied by `copy`. |
+| `refs/merge-memory/<name>` | The recorded resolution. Updated by `record`. Removed by `delete`. Moved by `rename`. Copied by `copy`. |
 
 ## License
 
