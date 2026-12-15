@@ -23,7 +23,10 @@ struct Cli {
     cmd: Cmd,
 }
 
+// Leave display order unset. Clap otherwise numbers subcommands as they are
+// declared, and that number is sorted ahead of the name.
 #[derive(Subcommand)]
+#[command(next_display_order = None)]
 enum Cmd {
     /// Snapshot an unresolved merge under `name`.
     Snapshot {

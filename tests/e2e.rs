@@ -1471,6 +1471,48 @@ fn clear_pending_during_a_merge_leaves_the_conflict() {
     assert_eq!(repo.must(&["rev-parse", "MERGE_HEAD"]), merge_head);
 }
 
+#[test]
+fn help_lists_commands_alphabetically() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [&["--help"][..], &["-h"][..], &["help"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_git-mememe"))
+            .current_dir(dir.path())
+            .args(args)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        assert_ok(&out);
+        let names = command_names(&stdout(&out));
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted, "{args:?}\n{}", stdout(&out));
+        assert!(names.iter().any(|name| name == "apply"), "{names:?}");
+        assert!(names.iter().any(|name| name == "help"), "{names:?}");
+        assert!(names.iter().any(|name| name == "clear-pending"), "{names:?}");
+        assert!(names.iter().any(|name| name == "snapshot"), "{names:?}");
+    }
+}
+
+fn command_names(help: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut in_commands = false;
+    for line in help.lines() {
+        if line.starts_with("Commands:") {
+            in_commands = true;
+            continue;
+        }
+        if !in_commands {
+            continue;
+        }
+        if line.trim().is_empty() {
+            break;
+        }
+        let name = line.split_whitespace().next().unwrap();
+        names.push(name.to_string());
+    }
+    names
+}
+
 fn strip_ansi(text: &str) -> String {
     let mut out = String::new();
     let bytes = text.as_bytes();
