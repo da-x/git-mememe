@@ -76,7 +76,9 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe copy <from> <to>` duplicates that name. It creates `refs/merge-memory/<to>` and `refs/merge-memory/pending/<to>` for whichever of those refs exist on `<from>`, both pointing at the same commits. The commits stay as they are, including the `Name` line. `HEAD`, the index, the worktree, and an in-progress merge stay put. A missing source prints `no such mememe: <from>`. An existing destination prints `mememe exists: <to>`. The same name twice prints `same name: <from>`. A destination that is a prefix of a name which stays, or that sits under one, prints `prefix conflict: <to>` and writes nothing. Success prints `copied <from> to <to>`.
 
-`git mememe copy --prefix <from> <to>` copies every mememe under `<from>`, rewriting that prefix to `<to>`. `team/fix-5-4` becomes `release/fix-5-4`, and the exact name `<from>` becomes `<to>`. The same checks apply to each destination, and nothing is written unless every one passes. Lines print in source order as `copied <source> to <destination>`.
+`git mememe copy --force <from> <to>` overwrites `<to>`. The destination's recorded ref and pending ref become those of `<from>`: a ref `<from>` has is created or updated, and a ref `<from>` lacks is deleted. A missing source, the same name, and a prefix conflict still fail, and nothing is written.
+
+`git mememe copy --prefix <from> <to>` copies every mememe under `<from>`, rewriting that prefix to `<to>`. `team/fix-5-4` becomes `release/fix-5-4`, and the exact name `<from>` becomes `<to>`. The same checks apply to each destination, and nothing is written unless every one passes. `--force` overwrites each destination that already exists. Lines print in source order as `copied <source> to <destination>`.
 
 ## show
 

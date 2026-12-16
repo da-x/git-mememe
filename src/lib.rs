@@ -72,6 +72,9 @@ enum Cmd {
         /// Copy every mememe under `from`, rewriting that prefix to `to`.
         #[arg(long)]
         prefix: bool,
+        /// Overwrite an existing destination.
+        #[arg(long)]
+        force: bool,
     },
     /// Replay a recorded resolution onto the current conflict.
     Apply { name: String },
@@ -106,7 +109,7 @@ pub fn run() -> Result<()> {
             ClearCmd::Pending => clear::pending(),
         },
         Cmd::Rename { from, to } => rename::rename(&from, &to),
-        Cmd::Copy { from, to, prefix } => copy::copy(&from, &to, prefix),
+        Cmd::Copy { from, to, prefix, force } => copy::copy(&from, &to, prefix, force),
         Cmd::Apply { name } => {
             if !apply::apply(&name)? {
                 std::process::exit(1);
