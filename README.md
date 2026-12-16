@@ -38,6 +38,27 @@ git mememe apply <name>
 
 Git dispatches `git mememe` to the `git-mememe` binary on `PATH`. The topics install hook (`bash .topics-install` from the topics workdir) builds the release binary into `~/.local/bin` when sources are newer than the installed binary. `git mememe --help` is rewritten by Git into a man-page lookup; `git mememe help` prints the command list.
 
+## wrap-mememe
+
+`helpers/wrap-mememe` wraps the conflicted part of a merge. Run `start` immediately after `git merge` stops with conflicts, before editing those files. Run `end` after `git add` and the merge commit.
+
+```sh
+git merge <source>
+helpers/wrap-mememe start <version-branch>
+# resolve whatever is still conflicted
+git add -u
+git commit --no-edit
+helpers/wrap-mememe end <version-branch>
+```
+
+`<version-branch>` is the branch being merged into, such as `release/5.7.0`. The mememe name is `<source>/<version-branch>`. `<source>` comes from the merge subject: the text before the last ` into ` on a line `Merge <source> into <version>`. A trailing hop suffix ` (+N)` is dropped, so `Merge feature (+2) into release/5.7.0` with `release/5.7.0` is stored as `feature/release/5.7.0`. At `start` that subject is the first line of `MERGE_MSG`. At `end` the merge is already committed, so the subject is the first line of `HEAD`.
+
+`start` runs `git mememe snapshot --force <name>` while the merge is still conflicted, then `git mememe exists <name>`. The first time that name has no recorded fix, the script stops there and you resolve the conflict by hand. When a fix is already stored, `start` runs `git mememe apply <name>` onto the conflict. A snapshot failure stops before `exists` and `apply`. When a recording exists, apply's status is the script's status.
+
+`end` runs `git mememe record <name>` against the committed merge. The next `start` for this name can apply that fix.
+
+Any other invocation prints `usage: wrap-mememe start|end <version-branch>` and exits 2. A subject that is not `Merge ... into ...` prints `merge subject has no source` and exits 1.
+
 ## snapshot
 
 Requires `MERGE_HEAD` and at least one unmerged path.

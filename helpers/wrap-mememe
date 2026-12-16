@@ -1,0 +1,59 @@
+#!/bin/bash
+
+set -euo pipefail
+
+usage() {
+    printf 'usage: %s start|end <version-branch>\n' "${0##*/}" >&2
+    exit 2
+}
+
+[[ $# -eq 2 ]] || usage
+phase=$1
+version=$2
+
+merge_subject() {
+    local path line
+    path=$(git rev-parse --git-path MERGE_MSG)
+    if [[ -f "$path" ]]; then
+        IFS= read -r line <"$path" || true
+    else
+        line=$(git log -1 --format=%s HEAD)
+    fi
+    printf '%s\n' "$line"
+}
+
+mememe_name() {
+    local subject rest source
+    subject=$(merge_subject)
+    if [[ $subject != Merge\ *\ into\ * ]]; then
+        printf 'merge subject has no source: %s\n' "$subject" >&2
+        return 1
+    fi
+    rest=${subject#Merge }
+    source=${rest% into *}
+    if [[ $source =~ ^(.*)[[:space:]]\(\+[0-9]+\)$ ]]; then
+        source=${BASH_REMATCH[1]}
+    fi
+    if [[ -z $source ]]; then
+        printf 'merge subject has no source: %s\n' "$subject" >&2
+        return 1
+    fi
+    printf '%s/%s\n' "$source" "$version"
+}
+
+name=$(mememe_name)
+
+case $phase in
+    start)
+        git mememe snapshot --force "$name"
+        if git mememe exists "$name"; then
+            git mememe apply "$name"
+        fi
+        ;;
+    end)
+        git mememe record "$name"
+        ;;
+    *)
+        usage
+        ;;
+esac
