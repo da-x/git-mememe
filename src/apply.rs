@@ -4,7 +4,7 @@ use crate::conflict::{is_binary, same_conflict_text};
 use crate::git::{is_absent, Git, RawDiff};
 use crate::memory;
 
-pub fn apply(name: &str, force: bool) -> Result<bool> {
+pub fn apply(name: &str, force: bool, paths: &[String]) -> Result<bool> {
     let git = Git::discover()?;
     let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
     let recorded = match git.try_rev(&memory::recorded_ref(&name))? {
@@ -23,7 +23,8 @@ pub fn apply(name: &str, force: bool) -> Result<bool> {
     if parents.len() != 1 {
         bail!("corrupt mememe: {name}");
     }
-    let mut diffs = git.diff_raw(&parents[0], &recorded)?;
+    let path_refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let mut diffs = git.diff_raw(&parents[0], &recorded, &path_refs)?;
     diffs.sort_by(|left, right| left.path.cmp(&right.path));
     let mut clean = true;
     for diff in &diffs {

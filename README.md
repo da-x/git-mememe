@@ -108,6 +108,8 @@ A clean result is written into the worktree and staged. A result that still conf
 
 Each replayed path prints `<path> applied`, `<path> conflict`, or `<path> binary`. The command exits 0 only when every one of those paths applied. Clean paths are still written when another path conflicts.
 
+Pathspecs after `--` are optional. When omitted, every changed path is replayed. When they are given, they are passed to `git diff-tree`, and `git mememe apply <name> -- foo.c` replays `foo.c` while leaving every other path in the worktree and the index as it is. A directory prefix and a magic pathspec such as `:(glob)` match the same way they do for `git show`. A pathspec that matches no changed path prints nothing and exits 0. `--` alone also replays every changed path.
+
 ## list
 
 `git mememe list` lists every name under `refs/merge-memory`. Each line shows a 12-character hash (the recorded tip when one exists, otherwise the pending snapshot), that commit's committer time in the local zone as `YYYY-MM-DD HH:MM:SS`, and whether the name is `recorded`, `pending`, or both. An empty list prints `no mememes` and exits 1. An unknown name prints `no such mememe: <name>` and exits 1.

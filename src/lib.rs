@@ -80,11 +80,16 @@ enum Cmd {
         force: bool,
     },
     /// Replay a recorded resolution onto the current conflict.
+    ///
+    /// Pathspecs after `--` are optional. When omitted, every changed path is replayed.
     Apply {
         name: String,
         /// Apply even when no merge is in progress.
         #[arg(long)]
         force: bool,
+        /// Optional pathspecs. When omitted, every changed path is replayed.
+        #[arg(last = true)]
+        paths: Vec<String>,
     },
     /// List every resolution, or one when a name is given.
     List { name: Option<String> },
@@ -124,8 +129,8 @@ pub fn run() -> Result<()> {
         },
         Cmd::Rename { from, to } => rename::rename(&from, &to),
         Cmd::Copy { from, to, prefix, force } => copy::copy(&from, &to, prefix, force),
-        Cmd::Apply { name, force } => {
-            if !apply::apply(&name, force)? {
+        Cmd::Apply { name, force, paths } => {
+            if !apply::apply(&name, force, &paths)? {
                 std::process::exit(1);
             }
             Ok(())

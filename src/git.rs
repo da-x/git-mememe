@@ -254,16 +254,15 @@ impl Git {
         self.text(&["range-diff", &from, &to])
     }
 
-    pub fn diff_raw(&self, from: &str, to: &str) -> Result<Vec<RawDiff>> {
-        let bytes = self.bytes(&[
-            "diff-tree",
-            "-r",
-            "--no-renames",
-            "--raw",
-            "-z",
-            &format!("{from}^{{tree}}"),
-            &format!("{to}^{{tree}}"),
-        ])?;
+    pub fn diff_raw(&self, from: &str, to: &str, paths: &[&str]) -> Result<Vec<RawDiff>> {
+        let from_tree = format!("{from}^{{tree}}");
+        let to_tree = format!("{to}^{{tree}}");
+        let mut args = vec!["diff-tree", "-r", "--no-renames", "--raw", "-z", &from_tree, &to_tree];
+        if !paths.is_empty() {
+            args.push("--");
+            args.extend_from_slice(paths);
+        }
+        let bytes = self.bytes(&args)?;
         parse_raw_z(&bytes)
     }
 

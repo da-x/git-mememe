@@ -83,7 +83,7 @@ fn load_recorded(git: &Git, link: &str) -> Result<Recorded> {
     let unresolved = &parents[0];
     let stats = git.numstat(unresolved, link)?;
     let mut paths = Vec::new();
-    for diff in git.diff_raw(unresolved, link)? {
+    for diff in git.diff_raw(unresolved, link, &[])? {
         let stat = stats.iter().find(|item| item.path == diff.path);
         let (plus, minus) = stat.map(|item| (item.plus, item.minus)).unwrap_or((0, 0));
         paths.push(PathChange { kind: kind_of(git, &diff)?, path: diff.path, plus, minus });

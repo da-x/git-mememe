@@ -18,7 +18,7 @@ pub fn diff(from: &str, to: &str) -> Result<()> {
 /// Range endpoints whose changed snapshot blobs have `||||||| <hex>` rewritten to `|||||||`.
 fn neutralize_pair(git: &Git, snapshot: &str, fix: &str) -> Result<(String, String)> {
     let mut replacements = Vec::new();
-    for change in git.diff_raw(snapshot, fix)? {
+    for change in git.diff_raw(snapshot, fix, &[])? {
         if is_absent(&change.old_sha) || change.old_mode == "160000" {
             continue;
         }

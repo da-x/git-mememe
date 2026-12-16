@@ -817,6 +817,101 @@ fn apply_force_during_a_rebase() {
 }
 
 #[test]
+fn apply_limits_to_a_path_after_double_dash() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let foo = saved.repo.read("foo.c");
+    assert!(saved.repo.unmerged("foo.c"));
+    let out = saved.repo.mememe(&["apply", "fix-5-4", "--", "bar.c"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "bar.c applied\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert_eq!(saved.repo.read("foo.c"), foo);
+    assert!(saved.repo.unmerged("foo.c"));
+    assert!(!saved.repo.unmerged("bar.c"));
+}
+
+#[test]
+fn apply_one_path_leaves_the_other_file() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let bar = saved.repo.read("bar.c");
+    let out = saved.repo.mememe(&["apply", "fix-5-4", "--", "foo.c"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "foo.c applied\n");
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert_eq!(saved.repo.read("bar.c"), bar);
+    assert!(!saved.repo.unmerged("foo.c"));
+}
+
+#[test]
+fn apply_two_paths_replays_both() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let out = saved.repo.mememe(&["apply", "fix-5-4", "--", "foo.c", "bar.c"]);
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("foo.c applied"), "{text}");
+    assert!(text.contains("bar.c applied"), "{text}");
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+}
+
+#[test]
+fn apply_pathspec_that_matches_nothing() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let foo = saved.repo.read("foo.c");
+    let bar = saved.repo.read("bar.c");
+    let stages = saved.repo.stages();
+    let out = saved.repo.mememe(&["apply", "fix-5-4", "--", "missing.c"]);
+    assert_ok(&out);
+    assert!(stdout(&out).is_empty());
+    assert_eq!(saved.repo.read("foo.c"), foo);
+    assert_eq!(saved.repo.read("bar.c"), bar);
+    assert_eq!(saved.repo.stages(), stages);
+}
+
+#[test]
+fn apply_glob_pathspec_selects_a_subset() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let foo = saved.repo.read("foo.c");
+    let out = saved.repo.mememe(&["apply", "fix-5-4", "--", ":(glob)b*"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "bar.c applied\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert_eq!(saved.repo.read("foo.c"), foo);
+    assert!(saved.repo.unmerged("foo.c"));
+}
+
+#[test]
+fn apply_path_without_double_dash_is_rejected() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let foo = saved.repo.read("foo.c");
+    let stages = saved.repo.stages();
+    let out = saved.repo.mememe(&["apply", "fix-5-4", "foo.c"]);
+    assert_fail(&out);
+    assert_eq!(saved.repo.read("foo.c"), foo);
+    assert_eq!(saved.repo.stages(), stages);
+}
+
+#[test]
+fn apply_force_with_a_path_during_a_merge() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let foo = saved.repo.read("foo.c");
+    let out = saved.repo.mememe(&["apply", "--force", "fix-5-4", "--", "bar.c"]);
+    assert_ok(&out);
+    assert_eq!(stdout(&out), "bar.c applied\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert_eq!(saved.repo.read("foo.c"), foo);
+    assert!(saved.repo.unmerged("foo.c"));
+    assert!(saved.repo.ref_sha("MERGE_HEAD").is_some());
+}
+
+#[test]
 fn apply_replays_resolution_and_extra_edit() {
     let saved = saved("diff3");
     let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
@@ -2169,6 +2264,25 @@ fn exists_outside_a_repo() {
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(stderr(&out).contains("not a git repository"));
+}
+
+#[test]
+fn apply_help_says_pathspecs_are_optional() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_git-mememe"))
+        .current_dir(dir.path())
+        .args(["apply", "--help"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    assert_ok(&out);
+    let text = stdout(&out);
+    assert!(text.contains("Pathspecs after `--` are optional"), "{text}");
+    assert!(text.contains("When omitted, every changed path is replayed"), "{text}");
+    assert!(
+        text.contains("Optional pathspecs. When omitted, every changed path is replayed"),
+        "{text}"
+    );
 }
 
 #[test]
