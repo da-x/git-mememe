@@ -762,7 +762,58 @@ fn apply_pending_only_leaves_stages() {
 fn apply_without_a_merge() {
     let saved = saved("diff3");
     saved.repo.must(&["reset", "--hard", &saved.feature]);
-    assert_fail(&saved.repo.mememe(&["apply", "fix-5-4"]));
+    let out = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_fail(&out);
+    assert!(stderr(&out).contains("no merge in progress; pass --force to apply anyway"));
+}
+
+#[test]
+fn apply_force_during_a_merge() {
+    let saved = saved("diff3");
+    replay(&saved, "diff3");
+    let out = saved.repo.mememe(&["apply", "--force", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("foo.c applied"));
+    assert!(stdout(&out).contains("bar.c applied"));
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert!(saved.repo.ref_sha("MERGE_HEAD").is_some());
+}
+
+#[test]
+fn apply_force_during_a_rebase() {
+    let saved = saved("diff3");
+    let snapshot =
+        saved
+            .repo
+            .must_bytes(&["cat-file", "blob", "refs/merge-memory/fix-5-4^1:foo.c"]);
+    saved.repo.must(&["checkout", "-B", "topic", &saved.feature]);
+    let rebase = saved.repo.git(&["-c", "merge.conflictStyle=diff3", "rebase", "main"]);
+    assert!(!rebase.status.success(), "expected a rebase conflict");
+    let git_dir = saved.repo.must(&["rev-parse", "--absolute-git-dir"]);
+    let rebase_dir = Path::new(&git_dir).join("rebase-merge");
+    assert!(rebase_dir.is_dir());
+    let disk = saved.repo.read("foo.c");
+    let stages = saved.repo.stages();
+    let refused = saved.repo.mememe(&["apply", "fix-5-4"]);
+    assert_fail(&refused);
+    assert!(stderr(&refused).contains("no merge in progress; pass --force to apply anyway"));
+    assert_eq!(saved.repo.read("foo.c"), disk);
+    assert_eq!(saved.repo.stages(), stages);
+    assert!(rebase_dir.is_dir());
+    saved.repo.write_bytes("foo.c", &snapshot);
+    let out = saved.repo.mememe(&["apply", "--force", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(stdout(&out).contains("foo.c applied"));
+    assert!(stdout(&out).contains("bar.c applied"));
+    assert_eq!(saved.repo.read("foo.c"), b"line1\nRESOLVED\nline3\n");
+    assert_eq!(saved.repo.read("bar.c"), b"bar-fixed\n");
+    assert!(!saved.repo.unmerged("foo.c"));
+    assert!(!saved.repo.unmerged("bar.c"));
+    let staged = saved.repo.must(&["diff", "--cached", "--name-only"]);
+    assert!(staged.contains("foo.c"));
+    assert!(staged.contains("bar.c"));
+    assert!(rebase_dir.is_dir());
 }
 
 #[test]

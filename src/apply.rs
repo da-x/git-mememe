@@ -4,7 +4,7 @@ use crate::conflict::{is_binary, same_conflict_text};
 use crate::git::{is_absent, Git, RawDiff};
 use crate::memory;
 
-pub fn apply(name: &str) -> Result<bool> {
+pub fn apply(name: &str, force: bool) -> Result<bool> {
     let git = Git::discover()?;
     let name = memory::resolve_name(name, git.merge_subject()?.as_deref())?;
     let recorded = match git.try_rev(&memory::recorded_ref(&name))? {
@@ -16,8 +16,8 @@ pub fn apply(name: &str) -> Result<bool> {
             bail!("no such mememe: {name}");
         }
     };
-    if git.try_rev("MERGE_HEAD")?.is_none() {
-        bail!("no merge in progress");
+    if !force && git.try_rev("MERGE_HEAD")?.is_none() {
+        bail!("no merge in progress; pass --force to apply anyway");
     }
     let parents = git.parents(&recorded)?;
     if parents.len() != 1 {

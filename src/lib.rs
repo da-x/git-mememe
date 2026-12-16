@@ -80,7 +80,12 @@ enum Cmd {
         force: bool,
     },
     /// Replay a recorded resolution onto the current conflict.
-    Apply { name: String },
+    Apply {
+        name: String,
+        /// Apply even when no merge is in progress.
+        #[arg(long)]
+        force: bool,
+    },
     /// List every resolution, or one when a name is given.
     List { name: Option<String> },
     /// Print the diff from the unresolved snapshot to the fix.
@@ -119,8 +124,8 @@ pub fn run() -> Result<()> {
         },
         Cmd::Rename { from, to } => rename::rename(&from, &to),
         Cmd::Copy { from, to, prefix, force } => copy::copy(&from, &to, prefix, force),
-        Cmd::Apply { name } => {
-            if !apply::apply(&name)? {
+        Cmd::Apply { name, force } => {
+            if !apply::apply(&name, force)? {
                 std::process::exit(1);
             }
             Ok(())

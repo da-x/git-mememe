@@ -94,7 +94,7 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 ## apply
 
-Requires a recorded resolution for this name and a merge in progress. A snapshot that was never recorded is `not recorded`.
+Requires a recorded resolution for this name. A snapshot that was never recorded is `not recorded`. With a merge in progress, the resolution is replayed onto that conflict. With no merge in progress the command prints `no merge in progress; pass --force to apply anyway`. `git mememe apply --force <name>` replays onto the current worktree anyway, including during a rebase.
 
 For each path that differs between the unresolved snapshot and the recorded result, it replays with a three-way merge:
 
