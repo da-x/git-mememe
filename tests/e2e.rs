@@ -2024,6 +2024,103 @@ fn clear_pending_during_a_merge_leaves_the_conflict() {
 }
 
 #[test]
+fn exists_unknown_name_exits_quietly() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    let out = repo.mememe(&["exists", "fix-5-4"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stdout(&out).is_empty());
+    assert!(stderr(&out).is_empty());
+    assert!(repo.must(&["for-each-ref", "refs/merge-memory"]).is_empty());
+}
+
+#[test]
+fn exists_pending_only_exits_quietly() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    assert_ok(&repo.mememe(&["snapshot", "fix-5-4"]));
+    let pending = repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap();
+    let out = repo.mememe(&["exists", "fix-5-4"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stdout(&out).is_empty());
+    assert!(stderr(&out).is_empty());
+    assert_eq!(repo.ref_sha("refs/merge-memory/pending/fix-5-4").unwrap(), pending);
+    assert!(repo.ref_sha("refs/merge-memory/fix-5-4").is_none());
+}
+
+#[test]
+fn exists_recorded() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    let out = saved.repo.mememe(&["exists", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(stdout(&out).is_empty());
+    assert!(stderr(&out).is_empty());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+}
+
+#[test]
+fn exists_recorded_with_a_new_pending_snapshot() {
+    let saved = saved("diff3");
+    let recorded = saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap();
+    replay(&saved, "diff3");
+    assert_ok(&saved.repo.mememe(&["snapshot", "--force", "fix-5-4"]));
+    assert!(saved.repo.ref_sha("refs/merge-memory/pending/fix-5-4").is_some());
+    let out = saved.repo.mememe(&["exists", "fix-5-4"]);
+    assert_ok(&out);
+    assert!(stdout(&out).is_empty());
+    assert!(stderr(&out).is_empty());
+    assert_eq!(saved.repo.ref_sha("refs/merge-memory/fix-5-4").unwrap(), recorded);
+}
+
+#[test]
+fn exists_resolves_the_target_placeholder() {
+    let repo = Repo::new();
+    diverged(&repo);
+    assert!(repo.merge("main", "diff3"));
+    repo.write_merge_msg("Merge rocky-9.6-containers into release/5.6.0\n");
+    assert_ok(&repo.mememe(&["snapshot", "rocky-9.6-containers/@TARGET@"]));
+    let pending = repo.mememe(&["exists", "rocky-9.6-containers/@TARGET@"]);
+    assert_eq!(pending.status.code(), Some(1));
+    assert!(stdout(&pending).is_empty());
+    assert!(stderr(&pending).is_empty());
+    repo.write("foo.c", "line1\nRESOLVED\nline3\n");
+    repo.write("bar.c", "bar-fixed\n");
+    finish_merge(&repo);
+    assert_ok(&repo.mememe(&["record", "rocky-9.6-containers/@TARGET@"]));
+    let out = repo.mememe(&["exists", "rocky-9.6-containers/@TARGET@"]);
+    assert_ok(&out);
+    assert!(stdout(&out).is_empty());
+    assert!(stderr(&out).is_empty());
+    assert!(repo.ref_sha("refs/merge-memory/rocky-9.6-containers/release/5.6.0").is_some());
+}
+
+#[test]
+fn exists_rejects_an_invalid_name() {
+    let repo = Repo::new();
+    repo.write("foo.c", "ok\n");
+    repo.commit_all("base");
+    let out = repo.mememe(&["exists", "pending"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("invalid name"));
+    assert!(repo.must(&["for-each-ref", "refs/merge-memory"]).is_empty());
+}
+
+#[test]
+fn exists_outside_a_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_git-mememe"))
+        .current_dir(dir.path())
+        .args(["exists", "fix-5-4"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("not a git repository"));
+}
+
+#[test]
 fn help_lists_commands_alphabetically() {
     let dir = tempfile::tempdir().unwrap();
     for args in [&["--help"][..], &["-h"][..], &["help"][..]] {
@@ -2039,6 +2136,7 @@ fn help_lists_commands_alphabetically() {
         sorted.sort();
         assert_eq!(names, sorted, "{args:?}\n{}", stdout(&out));
         assert!(names.iter().any(|name| name == "apply"), "{names:?}");
+        assert!(names.iter().any(|name| name == "exists"), "{names:?}");
         assert!(names.iter().any(|name| name == "help"), "{names:?}");
         assert!(names.iter().any(|name| name == "clear"), "{names:?}");
         assert!(names.iter().any(|name| name == "snapshot"), "{names:?}");

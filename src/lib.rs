@@ -6,6 +6,7 @@ pub mod conflict;
 pub mod copy;
 pub mod delete;
 pub mod diff;
+pub mod exists;
 pub mod git;
 pub mod list;
 pub mod memory;
@@ -51,6 +52,8 @@ enum Cmd {
         #[arg(long)]
         prefix: bool,
     },
+    /// Exit 0 when a recorded fix for `name` is stored.
+    Exists { name: String },
     /// Print the second-order diff of two recorded resolutions.
     Diff {
         /// Recorded resolution to compare from.
@@ -104,6 +107,12 @@ pub fn run() -> Result<()> {
         Cmd::Snapshot { name, force } => snapshot::snapshot(&name, force),
         Cmd::Record { name, staged } => record::record(&name, staged),
         Cmd::Delete { name, prefix } => delete::delete(&name, prefix),
+        Cmd::Exists { name } => {
+            if !exists::exists(&name)? {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         Cmd::Diff { from, to } => diff::diff(&from, &to),
         Cmd::Clear { cmd } => match cmd {
             ClearCmd::Pending => clear::pending(),

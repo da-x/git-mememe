@@ -80,6 +80,10 @@ One ref transaction then points `refs/merge-memory/<name>` at the fix commit and
 
 `git mememe copy --prefix <from> <to>` copies every mememe under `<from>`, rewriting that prefix to `<to>`. `team/fix-5-4` becomes `release/fix-5-4`, and the exact name `<from>` becomes `<to>`. The same checks apply to each destination, and nothing is written unless every one passes. `--force` overwrites each destination that already exists. Lines print in source order as `copied <source> to <destination>`.
 
+## exists
+
+`git mememe exists <name>` exits 0 when a recorded fix for that name is stored, and 1 when it is not. A pending snapshot alone exits 1, because `apply` cannot replay it. There is no output either way. `@TARGET@` is resolved the same way as for the other commands. An invalid name prints `invalid name`, and running outside a repository prints `not a git repository`. Nothing is written.
+
 ## show
 
 `git mememe show <name>` prints `git diff` between the unresolved snapshot and the fix. The patch is the conflict markers becoming the resolution, the edits outside those hunks, and files the resolution added or removed. Any other arguments are passed through to `git diff`, so `git mememe show --stat <name>` and `git mememe show <name> --stat` both print the stat. The name is the first argument that does not start with `-`. A pending snapshot with no fix prints `not recorded: <name>`. An unknown name prints `no such mememe: <name>`. A fix whose parent count is not one prints `corrupt mememe: <name>`. No merge is required, and nothing in the repository is written.
